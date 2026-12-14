@@ -1,0 +1,37 @@
+{
+  "name": "@nrisa/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "vitest run",
+    "test:load": "vitest run tests/load-performance.test.ts",
+    "test:security": "vitest run tests/pentest-phase1.test.ts tests/pentest-final.test.ts tests/security-protection.test.ts tests/cross-role-matrix.test.ts",
+    "load:k6": "k6 run load-tests/nrisa-load.k6.js",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:seed:local": "wrangler d1 execute DB --local --file=./seeds/0001_dev_seed.sql",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production"
+  },
+  "dependencies": {
+    "hono": "^4.7.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250204.0",
+    "@eslint/js": "^9.19.0",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^3.0.5",
+    "eslint": "^9.19.0",
+    "miniflare": "^3.20250129.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.23.0",
+    "vitest": "^3.0.5",
+    "wrangler": "^3.107.2"
+  }
+}

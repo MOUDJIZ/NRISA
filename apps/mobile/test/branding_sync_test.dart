@@ -1,0 +1,90 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:nrisa_mobile/theme/branding_controller.dart';
+
+void main() {
+  test('BrandingConfig.fromMetaJson parse logo, entête et couleurs pied de page', () {
+    final config = BrandingConfig.fromMetaJson({
+      'branding': {
+        'appTitle': 'NRISA BF',
+        'showLogo': true,
+        'hasLogo': true,
+        'logoUrl': '/v1/branding/logo?v=3',
+        'logoVersion': 3,
+        'showHeader': false,
+        'headerBgColor': '#004488',
+        'headerTextColor': '#FFFFFF',
+        'footerBgColor': '#111827',
+        'footerActiveIconColor': '#22C55E',
+        'footerInactiveIconColor': '#9CA3AF',
+      },
+    });
+
+    expect(config.appTitle, 'NRISA BF');
+    expect(config.showLogo, isTrue);
+    expect(config.hasLogo, isTrue);
+    expect(config.showHeader, isFalse);
+    expect(config.headerBgColorValue, const Color(0xFF004488));
+    expect(config.headerTextColorValue, const Color(0xFFFFFFFF));
+    expect(config.footerBgColorValue, const Color(0xFF111827));
+    expect(config.footerActiveIconColorValue, const Color(0xFF22C55E));
+    expect(config.footerInactiveIconColorValue, const Color(0xFF9CA3AF));
+    expect(
+      config.resolveFullLogoUrl(apiBaseUrl: 'http://127.0.0.1:8787'),
+      'http://127.0.0.1:8787/v1/branding/logo?v=3',
+    );
+  });
+
+  testWidgets(
+    'buildBrandedSliverHeader affiche les couleurs de l’entête puis le masque quand showHeader = false',
+    (tester) async {
+      final controller = BrandingController(
+        initialConfig: const BrandingConfig(
+          appTitle: 'NRISA Custom',
+          showLogo: false,
+          showHeader: true,
+          headerBgColor: '#004488',
+          headerTextColor: '#FFFFFF',
+        ),
+      );
+
+      await tester.pumpWidget(
+        NrisaBrandingScope(
+          controller: controller,
+          child: CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Builder(
+                builder: (context) => CustomScrollView(
+                  slivers: [
+                    buildBrandedSliverHeader(
+                      context: context,
+                      title: 'Catalogue',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final navBar = tester.widget<CupertinoSliverNavigationBar>(
+        find.byType(CupertinoSliverNavigationBar),
+      );
+      expect(navBar.backgroundColor, const Color(0xFF004488));
+
+      // Masquer l'entête dynamiquement depuis la config Admin
+      controller.updateConfig(
+        const BrandingConfig(
+          appTitle: 'NRISA Custom',
+          showLogo: false,
+          showHeader: false,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(CupertinoSliverNavigationBar), findsNothing);
+    },
+  );
+}

@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import App from '../src/App';
+import type {
+  AdminAuthClient,
+  AdminAuthSession,
+  AdminLoginChallenge,
+  AdminMeResponse,
+  AdminReauthResponse,
+} from '../src/api/adminAuth';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+class FakeAdminAuthClient implements AdminAuthClient {
+  public loginMock = vi.fn<AdminAuthClient['login']>();
+  public enrollMfaMock = vi.fn<AdminAuthClient['enrollMfa']>();
+  public verifyMfaMock = vi.fn<AdminAuthClient['verifyMfa']>();
+  public meMock = vi.fn<AdminAuthClient['me']>();
+  public reauthMock = vi.fn<AdminAuthClient['reauth']>();
+  public logoutMock = vi.fn<AdminAuthClient['logout']>();
+
+  login(params: { identifier: string; password: string }): Promise<AdminLoginChallenge> {
+    return this.loginMock(params);
+  }
+  enrollMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
+    return this.enrollMfaMock(params);
+  }
+  verifyMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
+    return this.verifyMfaMock(params);
+  }
+  me(accessToken: string): Promise<AdminMeResponse> {
+    return this.meMock(accessToken);
+  }
+  reauth(
+    accessToken: string,
+    params: { password?: string; totpCode?: string },
+  ): Promise<AdminReauthResponse> {
+    return this.reauthMock(accessToken, params);
+  }
+  logout(accessToken: string): Promise<void> {
+    return this.logoutMock(accessToken);
+  }
+}
+
+async function setInputValue(input: HTMLInputElement, value: string) {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  descriptor?.set?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+describe('Admin Auth Web 2FA & Sessions courtes (Étape 1.7)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('exige login + 2FA, ouvre le tableau de bord, gère la re-confirmation et se déconnecte', async () => {
+    const client = new FakeAdminAuthClient();
+    client.loginMock.mockResolvedValue({
+      mfaRequired: true,
+      mfaEnrollmentRequired: true,
+      challengeToken: 'challenge-token-12345678901234567890',
+      expiresInSeconds: 300,
+      manualSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+      otpauthUri: 'otpauth://totp/NRISA:admin@nrisa.bf?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+    });
+
+    const session: AdminAuthSession = {
+      accessToken: 'admin-jwt-token',
+      expiresIn: 7200,
+      sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
+      inactivityTimeoutSeconds: 900,
+      lastReauthAt: new Date().toISOString(),
+      reauthMaxAgeSeconds: 300,
+      user: {
+        id: 'adm_1',
+        email: 'admin@nrisa.bf',
+        fullName: 'Fatouma Konate',
+        internalRole: 'super_admin',
+        totpEnabled: true,
+      },
+    };
+    client.enrollMfaMock.mockResolvedValue(session);
+    client.reauthMock.mockResolvedValue({
+      ok: true,
+      lastReauthAt: new Date().toISOString(),
+      reauthMaxAgeSeconds: 300,
+    });
+    client.logoutMock.mockResolvedValue();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          app: 'NRISA',
+          defaultCountry: 'BF',
+          defaultCurrency: 'XOF',
+          defaultLocale: 'fr',
+          apiVersion: 'v1',
+        }),
+      }),
+    );
+
+    await act(async () => {
+      root.render(<App authClient={client} />);
+    });
+
+    expect(container.textContent).toContain('Connexion administrateur');
+
+    // Étape 1 : identifiant + mot de passe
+    const inputs = container.querySelectorAll('input');
+    await act(async () => {
+      await setInputValue(inputs[0]!, 'admin@nrisa.bf');
+      await setInputValue(inputs[1]!, 'NrisaAdmin#2026!');
+    });
+
+    await act(async () => {
+      container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(client.loginMock).toHaveBeenCalledWith({
+      identifier: 'admin@nrisa.bf',
+      password: 'NrisaAdmin#2026!',
+    });
+    expect(container.textContent).toContain('Activer la double authentification');
+    expect(container.textContent).toContain('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP');
+
+    // Étape 2 : code TOTP à 6 chiffres
+    const otpInput = container.querySelector('input')!;
+    await act(async () => {
+      await setInputValue(otpInput, '123456');
+    });
+    await act(async () => {
+      container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(client.enrollMfaMock).toHaveBeenCalledWith({
+      challengeToken: 'challenge-token-12345678901234567890',
+      code: '123456',
+    });
+    expect(container.textContent).toContain('Fatouma Konate');
+    expect(container.textContent).toContain('Super-admin');
+    expect(container.textContent).toContain('Active (TOTP)');
+
+    // Re-confirmation action sensible via modale
+    const buttons = Array.from(container.querySelectorAll('button'));
+    const reauthBtn = buttons.find((b) => b.textContent?.includes('Confirmer mon identité'))!;
+    await act(async () => {
+      reauthBtn.click();
+    });
+    expect(container.textContent).toContain('Confirmation de sécurité requise');
+
+    const modalInput = container.querySelector('[role="dialog"] input') as HTMLInputElement;
+    await act(async () => {
+      await setInputValue(modalInput, '654321');
+    });
+    await act(async () => {
+      container
+        .querySelector('[role="dialog"] form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(client.reauthMock).toHaveBeenCalledWith('admin-jwt-token', { totpCode: '654321' });
+
+    // Déconnexion
+    const logoutBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Déconnexion'),
+    )!;
+    await act(async () => {
+      logoutBtn.click();
+    });
+
+    expect(client.logoutMock).toHaveBeenCalledWith('admin-jwt-token');
+    expect(container.textContent).toContain('Connexion administrateur');
+    expect(window.sessionStorage.getItem('nrisa_admin_session_v1')).toBeNull();
+  });
+
+  it("déconnecte automatiquement l'administrateur après le délai d'inactivité", async () => {
+    vi.useFakeTimers();
+    const client = new FakeAdminAuthClient();
+    const session: AdminAuthSession = {
+      accessToken: 'admin-short-token',
+      expiresIn: 600,
+      sessionExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+      inactivityTimeoutSeconds: 2,
+      lastReauthAt: new Date().toISOString(),
+      reauthMaxAgeSeconds: 300,
+      user: {
+        id: 'adm_1',
+        email: 'admin@nrisa.bf',
+        fullName: 'Fatouma Konate',
+        internalRole: 'finance',
+        totpEnabled: true,
+      },
+    };
+    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    client.meMock.mockResolvedValue({
+      user: session.user,
+      session: {
+        id: 'sess_1',
+        expiresAt: session.sessionExpiresAt,
+        lastActivityAt: new Date().toISOString(),
+        lastReauthAt: session.lastReauthAt,
+        inactivityTimeoutSeconds: 2,
+        reauthMaxAgeSeconds: 300,
+      },
+    });
+    client.logoutMock.mockResolvedValue();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('offline')),
+    );
+
+    await act(async () => {
+      root.render(<App authClient={client} />);
+    });
+
+    expect(container.textContent).toContain('Finance');
+
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+
+    expect(container.textContent).toContain('Connexion administrateur');
+    expect(container.textContent).toContain('Déconnexion automatique après inactivité.');
+  });
+});

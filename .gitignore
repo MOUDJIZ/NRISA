@@ -1,0 +1,54 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.iml
+
+# Node & Cloudflare
+node_modules/
+dist/
+build/
+coverage/
+.wrangler/
+.mf/
+# Secrets, clés, bases locales et sauvegardes
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
+!.dev.vars.example
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+backups/
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Notes locales et documents internes hors dépôt
+1.txt
+Encien dis.txt
+Cahier des charges - Plateforme de vente de documents.pdf
+
+# Playwright
+playwright-report/
+test-results/
+blob-report/
+
+# Flutter / Dart
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/.packages
+apps/mobile/build/
+apps/mobile/**/*.g.dart
+apps/mobile/**/*.freezed.dart
+apps/mobile/ios/Pods/
+apps/mobile/ios/.symlinks/
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties

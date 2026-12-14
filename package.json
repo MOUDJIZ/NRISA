@@ -1,0 +1,24 @@
+{
+  "name": "nrisa-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NRISA - Plateforme de vente de documents physiques et numériques",
+  "workspaces": [
+    "apps/api",
+    "apps/admin"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@nrisa/api run dev",
+    "dev:admin": "npm --workspace=@nrisa/admin run dev",
+    "build:api": "npm --workspace=@nrisa/api run build",
+    "build:admin": "npm --workspace=@nrisa/admin run build",
+    "lint": "npm --workspace=@nrisa/api run lint && npm --workspace=@nrisa/admin run lint",
+    "typecheck": "npm --workspace=@nrisa/api run typecheck && npm --workspace=@nrisa/admin run typecheck",
+    "test:api": "npm --workspace=@nrisa/api run test",
+    "test:admin": "npm --workspace=@nrisa/admin run test",
+    "test": "npm run test:api && npm run test:admin"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

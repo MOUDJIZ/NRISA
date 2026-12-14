@@ -1,0 +1,97 @@
+name: NRISA CI & Préproduction
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api_and_admin:
+    name: Lint, Typecheck, Tests (API & Admin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier le lint
+        run: npm run lint
+
+      - name: Vérifier les types TypeScript
+        run: npm run typecheck
+
+      - name: Exécuter les tests API (Vitest + Miniflare) et Admin
+        run: npm test
+
+      - name: Construire le tableau de bord Admin
+        run: npm run build:admin
+
+  mobile_flutter:
+    name: Analyze & Tests (Flutter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: 'stable'
+          cache: true
+
+      - name: Installer les dépendances Flutter
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Analyse statique Dart/Flutter
+        working-directory: apps/mobile
+        run: flutter analyze
+
+      - name: Exécuter les tests Flutter
+        working-directory: apps/mobile
+        run: flutter test
+
+  deploy_staging:
+    name: Déploiement automatique en préproduction
+    needs: [api_and_admin, mobile_flutter]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Appliquer les migrations D1 (staging)
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --env staging --remote
+
+      - name: Déployer l'API Workers (staging)
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy:staging
+
+      - name: Construire et déployer le tableau de bord Admin (Cloudflare Pages)
+        working-directory: apps/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm run build
+          npx wrangler pages deploy dist --project-name=nrisa-admin-staging
