@@ -7,6 +7,8 @@ import '../../theme/branding_controller.dart';
 import '../../theme/nrisa_theme.dart';
 import '../auth/auth_controller.dart';
 import '../auth/visitor_auth_prompt.dart';
+import '../cart/cart_controller.dart';
+import '../cart/cart_screen.dart';
 import '../reader/pdf_page_renderer.dart';
 import '../reader/reader_api_client.dart';
 import '../reader/screen_security_service.dart';
@@ -91,6 +93,39 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
     }
   }
 
+  Future<void> _handleToggleFavorite(CatalogDocumentSummary doc) async {
+    if (widget.authController.mode != AuthMode.authenticated) {
+      await showVisitorAuthPromptSheet(
+        context: context,
+        authController: widget.authController,
+        action: PendingAuthAction(
+          reason: VisitorAuthReason.viewFullDocument,
+          documentId: doc.id,
+          documentTitle: doc.title,
+        ),
+      );
+      return;
+    }
+    try {
+      await widget.controller.toggleFavorite(doc);
+    } catch (_) {
+      // L'état est restauré automatiquement par CatalogController
+    }
+  }
+
+  void _openCart(CartController? cartController) {
+    if (cartController == null) return;
+    Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => CartScreen(
+          cartController: cartController,
+          authController: widget.authController,
+          apiBaseUrl: widget.apiBaseUrl,
+        ),
+      ),
+    );
+  }
+
   void _openDocument(CatalogDocumentSummary document) {
     Navigator.of(context).push(
       CupertinoPageRoute<void>(
@@ -137,6 +172,7 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
         final secondaryText = CupertinoDynamicColor.resolve(NrisaTheme.textSecondary, context);
         final surface = CupertinoDynamicColor.resolve(NrisaTheme.surfaceElevated, context);
         final accent = CupertinoDynamicColor.resolve(NrisaTheme.accent, context);
+        final cartController = NrisaCartScope.maybeOf(context);
 
         return CupertinoPageScaffold(
           child: NotificationListener<ScrollNotification>(
@@ -146,31 +182,47 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                 buildBrandedSliverHeader(
                   context: context,
                   title: 'Recherche',
-                  trailing: CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
-                    onPressed: _openFilterSheet,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          CupertinoIcons.slider_horizontal_3,
-                          size: 22,
-                          semanticLabel: activeFilters > 0
-                              ? 'Filtres et tri ($activeFilters actifs)'
-                              : 'Filtres et tri',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (cartController != null)
+                        CartHeaderButton(
+                          itemCount: cartController.totalQuantity,
+                          onPressed: () => _openCart(cartController),
                         ),
-                        if (activeFilters > 0) ...[
-                          const SizedBox(width: 4),
-                          ExcludeSemantics(
-                            child: Text(
-                              '$activeFilters',
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      CupertinoButton(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(
+                          NrisaTheme.minTouchTarget,
+                          NrisaTheme.minTouchTarget,
+                        ),
+                        onPressed: _openFilterSheet,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.slider_horizontal_3,
+                              size: 22,
+                              semanticLabel: activeFilters > 0
+                                  ? 'Filtres et tri ($activeFilters actifs)'
+                                  : 'Filtres et tri',
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
+                            if (activeFilters > 0) ...[
+                              const SizedBox(width: 4),
+                              ExcludeSemantics(
+                                child: Text(
+                                  '$activeFilters',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 SliverToBoxAdapter(
@@ -200,6 +252,15 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                       ),
                     ),
                   ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: CatalogQuickSortBar(
+                      selectedSort: widget.controller.filter.sort,
+                      onSelectSort: widget.controller.selectSort,
+                    ),
+                  ),
+                ),
                 if (isGuest && page != null && page.visitorLimited)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -323,6 +384,7 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                               apiBaseUrl: widget.apiBaseUrl,
                               deferCoverImages: lowBandwidth.deferCoverImages,
                               onTap: () => _openDocument(docs[index]),
+                              onToggleFavorite: () => _handleToggleFavorite(docs[index]),
                             ),
                           ),
                           childCount: docs.length,

@@ -40,10 +40,12 @@ import { createAdminTeamRoutes } from './routes/admin-team';
 import { createAdminUsersRoutes } from './routes/admin-users';
 import { createAdminWithdrawalsRoutes } from './routes/admin-withdrawals';
 import { createAuthRoutes } from './routes/auth';
+import { createCartRoutes } from './routes/cart';
 import { createCatalogRoutes } from './routes/catalog';
 import { createCourierRoutes } from './routes/courier';
 import { createCourierSettingsRoutes } from './routes/courier-settings';
 import { createDeliveriesRoutes } from './routes/deliveries';
+import { createFavoritesRoutes } from './routes/favorites';
 import { createDeliveryAddressesRoutes } from './routes/delivery-addresses';
 import { createNotificationsRoutes } from './routes/notifications';
 import { createOrdersRoutes } from './routes/orders';
@@ -205,6 +207,14 @@ export function createApp(options: CreateAppOptions = {}) {
   );
 
   app.route('/v1/catalog', createCatalogRoutes());
+  app.route('/v1/favorites', createFavoritesRoutes());
+  app.route(
+    '/v1/cart',
+    createCartRoutes({
+      paymentAggregator: options.paymentAggregator,
+      smsProvider: options.smsProvider,
+    }),
+  );
   app.route('/v1/delivery-addresses', createDeliveryAddressesRoutes());
   app.route('/v1/notifications', createNotificationsRoutes());
   app.route(

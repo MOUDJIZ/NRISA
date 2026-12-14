@@ -491,7 +491,7 @@ void main() {
     expect(find.text('Filtres et tri'), findsOneWidget);
     await tester.tap(find.text('Numérique').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Prix croissant'));
+    await tester.tap(find.text('Prix croissant').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Appliquer les filtres'));
     await tester.pumpAndSettle();

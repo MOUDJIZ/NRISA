@@ -173,7 +173,14 @@ export async function clearRateLimitBuckets(db: D1Database, keys: string[]): Pro
 }
 
 export async function buildAuthRateLimitKeys(params: {
-  scope: 'login' | 'register' | 'otp' | 'password_change' | 'admin_login' | 'admin_mfa';
+  scope:
+    | 'login'
+    | 'register'
+    | 'otp'
+    | 'password_change'
+    | 'admin_login'
+    | 'admin_mfa'
+    | 'document_review';
   ipAddress: string | null;
   deviceId?: string | null;
   userId?: string | null;

@@ -108,7 +108,7 @@ Future<T?> showNrisaSheet<T>({
                 ],
               ),
               const SizedBox(height: 12),
-              child,
+              Flexible(child: child),
             ],
           ),
         ),

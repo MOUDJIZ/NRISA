@@ -213,12 +213,23 @@ Widget buildBrandedSliverHeader({
   final controller = NrisaBrandingScope.controllerOf(context);
   final hasVisibleLogo = branding.showLogo && branding.hasLogo;
 
-  final styledTrailing = trailing != null && branding.headerTextColorValue != null
-      ? IconTheme.merge(
-          data: IconThemeData(color: branding.headerTextColorValue),
-          child: DefaultTextStyle.merge(
-            style: TextStyle(color: branding.headerTextColorValue),
-            child: trailing,
+  final headerBgColor = branding.headerBgColorValue;
+  final headerTextColor = branding.headerTextColorValue;
+  final hasCustomHeaderBg = headerBgColor != null;
+  final brandTitle = branding.appTitle.trim();
+  final showBrandTitle = brandTitle.isNotEmpty;
+  final resolvedBrandTitleColor =
+      headerTextColor ?? CupertinoDynamicColor.resolve(CupertinoColors.label, context);
+
+  final styledTrailing = trailing != null && headerTextColor != null
+      ? CupertinoTheme(
+          data: CupertinoTheme.of(context).copyWith(primaryColor: headerTextColor),
+          child: IconTheme.merge(
+            data: IconThemeData(color: headerTextColor),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: headerTextColor),
+              child: trailing,
+            ),
           ),
         )
       : trailing;
@@ -252,22 +263,46 @@ Widget buildBrandedSliverHeader({
     );
   }
 
+  final leadingWidget = (hasVisibleLogo || showBrandTitle)
+      ? Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasVisibleLogo) ...[
+              NrisaBrandLogo(
+                branding: branding,
+                apiBaseUrl: controller?.apiBaseUrl,
+              ),
+              if (showBrandTitle) const SizedBox(width: 8),
+            ],
+            if (showBrandTitle)
+              Flexible(
+                child: Text(
+                  brandTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: resolvedBrandTitleColor,
+                  ),
+                ),
+              ),
+          ],
+        )
+      : null;
+
   return CupertinoSliverNavigationBar(
-    backgroundColor: branding.headerBgColorValue,
-    leading: hasVisibleLogo
-        ? Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: NrisaBrandLogo(
-              branding: branding,
-              apiBaseUrl: controller?.apiBaseUrl,
-            ),
-          )
+    backgroundColor: headerBgColor,
+    automaticBackgroundVisibility: !hasCustomHeaderBg,
+    enableBackgroundFilterBlur: !hasCustomHeaderBg,
+    alwaysShowMiddle: false,
+    middle: headerTextColor != null
+        ? Text(title, style: TextStyle(color: headerTextColor))
         : null,
+    leading: leadingWidget,
     largeTitle: Text(
       title,
-      style: branding.headerTextColorValue != null
-          ? TextStyle(color: branding.headerTextColorValue)
-          : null,
+      style: headerTextColor != null ? TextStyle(color: headerTextColor) : null,
     ),
     trailing: styledTrailing,
   );

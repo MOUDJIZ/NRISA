@@ -15,9 +15,10 @@ enum CatalogDocumentType {
 }
 
 enum CatalogSortOption {
-  recent('recent', 'Plus récents'),
+  recent('recent', 'Par défaut'),
   priceAsc('price_asc', 'Prix croissant'),
   priceDesc('price_desc', 'Prix décroissant'),
+  ratingDesc('rating_desc', 'Mieux notés'),
   titleAsc('title_asc', 'Titre (A-Z)');
 
   const CatalogSortOption(this.wireValue, this.label);
@@ -93,6 +94,10 @@ class CatalogDocumentSummary {
     required this.inStock,
     this.pageCount,
     required this.sellerName,
+    this.ratingAverage = 0.0,
+    this.ratingCount = 0,
+    this.favoritesCount = 0,
+    this.isFavorite = false,
     required this.createdAt,
   });
 
@@ -116,6 +121,10 @@ class CatalogDocumentSummary {
       inStock: json['inStock'] != false,
       pageCount: (json['pageCount'] as num?)?.toInt(),
       sellerName: (json['sellerName'] as String?) ?? '',
+      ratingAverage: (json['ratingAverage'] as num?)?.toDouble() ?? 0.0,
+      ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
+      favoritesCount: (json['favoritesCount'] as num?)?.toInt() ?? 0,
+      isFavorite: json['isFavorite'] == true,
       createdAt: (json['createdAt'] as String?) ?? '',
     );
   }
@@ -134,7 +143,40 @@ class CatalogDocumentSummary {
   final bool inStock;
   final int? pageCount;
   final String sellerName;
+  final double ratingAverage;
+  final int ratingCount;
+  final int favoritesCount;
+  final bool isFavorite;
   final String createdAt;
+
+  CatalogDocumentSummary copyWith({
+    double? ratingAverage,
+    int? ratingCount,
+    int? favoritesCount,
+    bool? isFavorite,
+  }) {
+    return CatalogDocumentSummary(
+      id: id,
+      title: title,
+      shortSummary: shortSummary,
+      summaryTruncated: summaryTruncated,
+      category: category,
+      docType: docType,
+      priceAmount: priceAmount,
+      currency: currency,
+      countryCode: countryCode,
+      hasCover: hasCover,
+      coverUrl: coverUrl,
+      inStock: inStock,
+      pageCount: pageCount,
+      sellerName: sellerName,
+      ratingAverage: ratingAverage ?? this.ratingAverage,
+      ratingCount: ratingCount ?? this.ratingCount,
+      favoritesCount: favoritesCount ?? this.favoritesCount,
+      isFavorite: isFavorite ?? this.isFavorite,
+      createdAt: createdAt,
+    );
+  }
 }
 
 class CatalogDocumentDetail {
@@ -159,6 +201,10 @@ class CatalogDocumentDetail {
     required this.sellerName,
     required this.requiresAuthForFullText,
     required this.requiresAuthForPurchase,
+    this.ratingAverage = 0.0,
+    this.ratingCount = 0,
+    this.favoritesCount = 0,
+    this.isFavorite = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -192,6 +238,10 @@ class CatalogDocumentDetail {
       sellerName: (sellerMap['fullName'] as String?) ?? '',
       requiresAuthForFullText: json['requiresAuthForFullText'] != false,
       requiresAuthForPurchase: json['requiresAuthForPurchase'] != false,
+      ratingAverage: (json['ratingAverage'] as num?)?.toDouble() ?? 0.0,
+      ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
+      favoritesCount: (json['favoritesCount'] as num?)?.toInt() ?? 0,
+      isFavorite: json['isFavorite'] == true,
       createdAt: (json['createdAt'] as String?) ?? '',
       updatedAt: (json['updatedAt'] as String?) ?? '',
     );
@@ -217,8 +267,48 @@ class CatalogDocumentDetail {
   final String sellerName;
   final bool requiresAuthForFullText;
   final bool requiresAuthForPurchase;
+  final double ratingAverage;
+  final int ratingCount;
+  final int favoritesCount;
+  final bool isFavorite;
   final String createdAt;
   final String updatedAt;
+
+  CatalogDocumentDetail copyWith({
+    double? ratingAverage,
+    int? ratingCount,
+    int? favoritesCount,
+    bool? isFavorite,
+  }) {
+    return CatalogDocumentDetail(
+      id: id,
+      accessLevel: accessLevel,
+      title: title,
+      shortSummary: shortSummary,
+      fullDescription: fullDescription,
+      category: category,
+      docType: docType,
+      priceAmount: priceAmount,
+      currency: currency,
+      countryCode: countryCode,
+      hasCover: hasCover,
+      coverUrl: coverUrl,
+      inStock: inStock,
+      stockQuantity: stockQuantity,
+      pageCount: pageCount,
+      rightsCertified: rightsCertified,
+      sellerId: sellerId,
+      sellerName: sellerName,
+      requiresAuthForFullText: requiresAuthForFullText,
+      requiresAuthForPurchase: requiresAuthForPurchase,
+      ratingAverage: ratingAverage ?? this.ratingAverage,
+      ratingCount: ratingCount ?? this.ratingCount,
+      favoritesCount: favoritesCount ?? this.favoritesCount,
+      isFavorite: isFavorite ?? this.isFavorite,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    );
+  }
 }
 
 class CatalogSearchFilter {
@@ -230,6 +320,7 @@ class CatalogSearchFilter {
     this.minPrice,
     this.maxPrice,
     this.inStock,
+    this.favoritesOnly = false,
     this.compact = false,
     this.sort = CatalogSortOption.recent,
     this.limit = 20,
@@ -243,6 +334,7 @@ class CatalogSearchFilter {
   final int? minPrice;
   final int? maxPrice;
   final bool? inStock;
+  final bool favoritesOnly;
   final bool compact;
   final CatalogSortOption sort;
   final int limit;
@@ -278,6 +370,9 @@ class CatalogSearchFilter {
     if (inStock != null) {
       params['inStock'] = inStock! ? 'true' : 'false';
     }
+    if (favoritesOnly) {
+      params['favoritesOnly'] = 'true';
+    }
     if (compact) {
       params['compact'] = 'true';
     }
@@ -299,6 +394,7 @@ class CatalogSearchFilter {
     bool clearMaxPrice = false,
     bool? inStock,
     bool clearInStock = false,
+    bool? favoritesOnly,
     bool? compact,
     CatalogSortOption? sort,
     int? limit,
@@ -312,6 +408,7 @@ class CatalogSearchFilter {
       minPrice: clearMinPrice ? null : (minPrice ?? this.minPrice),
       maxPrice: clearMaxPrice ? null : (maxPrice ?? this.maxPrice),
       inStock: clearInStock ? null : (inStock ?? this.inStock),
+      favoritesOnly: favoritesOnly ?? this.favoritesOnly,
       compact: compact ?? this.compact,
       sort: sort ?? this.sort,
       limit: limit ?? this.limit,

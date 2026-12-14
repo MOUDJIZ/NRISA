@@ -73,6 +73,19 @@ void main() {
         find.byType(CupertinoSliverNavigationBar),
       );
       expect(navBar.backgroundColor, const Color(0xFF004488));
+      expect(navBar.automaticBackgroundVisibility, isFalse);
+      expect(navBar.enableBackgroundFilterBlur, isFalse);
+
+      // Vérifie que le nom de l'application (appTitle) s'affiche dans l'entête
+      expect(find.text('NRISA Custom'), findsOneWidget);
+
+      // Vérifie que la couleur est effectivement peinte dès scrollOffset = 0
+      final coloredBoxes = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox)).where(
+        (box) =>
+            box.decoration is BoxDecoration &&
+            (box.decoration as BoxDecoration).color == const Color(0xFF004488),
+      );
+      expect(coloredBoxes, isNotEmpty);
 
       // Masquer l'entête dynamiquement depuis la config Admin
       controller.updateConfig(

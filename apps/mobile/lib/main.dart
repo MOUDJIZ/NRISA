@@ -11,6 +11,7 @@ import 'features/auth/change_password_screen.dart';
 import 'features/auth/connected_devices_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/visitor_auth_prompt.dart';
+import 'features/cart/cart_controller.dart';
 import 'features/catalog/catalog_api_client.dart';
 import 'features/catalog/catalog_controller.dart';
 import 'features/catalog/catalog_screen.dart';
@@ -71,6 +72,7 @@ class NrisaApp extends StatefulWidget {
     this.digitalFilePicker,
     this.appearanceController,
     this.brandingController,
+    this.cartController,
     this.userSettingsClient,
   });
 
@@ -94,6 +96,7 @@ class NrisaApp extends StatefulWidget {
   final DigitalFilePicker? digitalFilePicker;
   final AppearanceController? appearanceController;
   final BrandingController? brandingController;
+  final CartController? cartController;
   final UserSettingsApiClient? userSettingsClient;
 
   @override
@@ -126,6 +129,8 @@ class _NrisaAppState extends State<NrisaApp> with WidgetsBindingObserver {
   late final bool _ownsAppearanceController;
   late final BrandingController _brandingController;
   late final bool _ownsBrandingController;
+  late final CartController _cartController;
+  late final bool _ownsCartController;
   late final UserSettingsApiClient _userSettingsClient;
 
   @override
@@ -156,6 +161,8 @@ class _NrisaAppState extends State<NrisaApp> with WidgetsBindingObserver {
     _appearanceController = widget.appearanceController ?? AppearanceController();
     _ownsBrandingController = widget.brandingController == null;
     _brandingController = widget.brandingController ?? BrandingController();
+    _ownsCartController = widget.cartController == null;
+    _cartController = widget.cartController ?? CartController(authController: _authController);
     _userSettingsClient = widget.userSettingsClient ?? HttpUserSettingsApiClient();
     _catalogController = CatalogController(
       apiClient: _catalogClient,
@@ -179,6 +186,8 @@ class _NrisaAppState extends State<NrisaApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _authController.lockAppIfEnabled();
+    } else if (state == AppLifecycleState.resumed && _ownsController && _ownsBrandingController) {
+      _brandingController.loadFromServer();
     }
   }
 
@@ -196,6 +205,9 @@ class _NrisaAppState extends State<NrisaApp> with WidgetsBindingObserver {
     if (_ownsBrandingController) {
       _brandingController.dispose();
     }
+    if (_ownsCartController) {
+      _cartController.dispose();
+    }
     if (_ownsController) {
       _authController.dispose();
     }
@@ -204,9 +216,11 @@ class _NrisaAppState extends State<NrisaApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return NrisaBrandingScope(
-      controller: _brandingController,
-      child: ListenableBuilder(
+    return NrisaCartScope(
+      controller: _cartController,
+      child: NrisaBrandingScope(
+        controller: _brandingController,
+        child: ListenableBuilder(
         listenable: Listenable.merge([_appearanceController, _brandingController]),
         builder: (context, _) {
           final branding = _brandingController.config;
@@ -294,6 +308,7 @@ class _NrisaAppState extends State<NrisaApp> with WidgetsBindingObserver {
         );
       },
     ),
+    ),
     );
   }
 }
@@ -320,6 +335,7 @@ class NrisaHomeShell extends StatefulWidget {
     required this.digitalFilePicker,
     this.appearanceController,
     this.brandingController,
+    this.cartController,
     this.userSettingsClient,
   });
 
@@ -342,6 +358,7 @@ class NrisaHomeShell extends StatefulWidget {
   final DigitalFilePicker digitalFilePicker;
   final AppearanceController? appearanceController;
   final BrandingController? brandingController;
+  final CartController? cartController;
   final UserSettingsApiClient? userSettingsClient;
 
   @override

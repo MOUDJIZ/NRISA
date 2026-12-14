@@ -198,17 +198,84 @@ class _CatalogCoverBoxState extends State<CatalogCoverBox> {
   }
 }
 
+class StarRatingBadge extends StatelessWidget {
+  const StarRatingBadge({
+    super.key,
+    required this.ratingAverage,
+    required this.ratingCount,
+    this.compact = true,
+  });
+
+  final double ratingAverage;
+  final int ratingCount;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final starColor = CupertinoDynamicColor.resolve(CupertinoColors.systemOrange, context);
+    final secondaryText = CupertinoDynamicColor.resolve(NrisaTheme.textSecondary, context);
+    final primaryText = CupertinoDynamicColor.resolve(NrisaTheme.textPrimary, context);
+
+    if (ratingCount <= 0) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(CupertinoIcons.star, size: compact ? 13 : 15, color: secondaryText),
+          const SizedBox(width: 3),
+          Text(
+            'Nouveau',
+            style: TextStyle(
+              fontSize: compact ? 11.5 : 13,
+              fontWeight: FontWeight.w500,
+              color: secondaryText,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Semantics(
+      label: 'Note ${ratingAverage.toStringAsFixed(1)} sur 5 basée sur $ratingCount avis',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(CupertinoIcons.star_fill, size: compact ? 13 : 15, color: starColor),
+          const SizedBox(width: 3),
+          Text(
+            ratingAverage.toStringAsFixed(1),
+            style: TextStyle(
+              fontSize: compact ? 12 : 14,
+              fontWeight: FontWeight.w700,
+              color: primaryText,
+            ),
+          ),
+          const SizedBox(width: 3),
+          Text(
+            '($ratingCount)',
+            style: TextStyle(
+              fontSize: compact ? 11.5 : 13,
+              color: secondaryText,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class CatalogDocumentCard extends StatelessWidget {
   const CatalogDocumentCard({
     super.key,
     required this.document,
     required this.onTap,
+    this.onToggleFavorite,
     this.apiBaseUrl,
     this.deferCoverImages = false,
   });
 
   final CatalogDocumentSummary document;
   final VoidCallback onTap;
+  final VoidCallback? onToggleFavorite;
   final String? apiBaseUrl;
   final bool deferCoverImages;
 
@@ -231,143 +298,190 @@ class CatalogDocumentCard extends StatelessWidget {
         ? (document.inStock ? success : danger)
         : secondaryText;
 
-    return Semantics(
-      button: true,
-      label:
-          '${document.title}, ${document.category.name}, ${document.docType.label}, $priceLabel',
-      child: CupertinoButton(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
-        onPressed: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: surface,
-            borderRadius: BorderRadius.circular(NrisaTheme.radiusMd),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CatalogCoverBox(
-                hasCover: document.hasCover,
-                coverUrl: document.coverUrl,
-                docType: document.docType,
-                apiBaseUrl: apiBaseUrl,
-                deferLoad: deferCoverImages,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(NrisaTheme.radiusMd),
+      ),
+      child: Stack(
+        children: [
+          Semantics(
+            button: true,
+            label:
+                '${document.title}, ${document.category.name}, ${document.docType.label}, $priceLabel',
+            child: CupertinoButton(
+              padding: const EdgeInsets.all(14),
+              minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
+              onPressed: onTap,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CatalogCoverBox(
+                    hasCover: document.hasCover,
+                    coverUrl: document.coverUrl,
+                    docType: document.docType,
+                    apiBaseUrl: apiBaseUrl,
+                    deferLoad: deferCoverImages,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            document.category.name.isNotEmpty
-                                ? document.category.name
-                                : 'Catalogue',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: accent,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: fill,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            document.docType.label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: secondaryText,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      document.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: primaryText,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      document.shortSummary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.3,
-                        color: secondaryText,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Flexible(
-                          flex: 2,
-                          fit: FlexFit.loose,
-                          child: Text(
-                            priceLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: primaryText,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            document.sellerName.isNotEmpty ? '· ${document.sellerName}' : '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: secondaryText),
-                          ),
-                        ),
-                        if (metaRight != null) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            flex: 2,
-                            fit: FlexFit.loose,
-                            child: Text(
-                              metaRight,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: metaRightColor,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                document.category.name.isNotEmpty
+                                    ? document.category.name
+                                    : 'Catalogue',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: accent,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: fill,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                document.docType.label,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: secondaryText,
+                                ),
+                              ),
+                            ),
+                            if (onToggleFavorite != null) const SizedBox(width: 34),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          document.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: primaryText,
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          document.shortSummary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.3,
+                            color: secondaryText,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            StarRatingBadge(
+                              ratingAverage: document.ratingAverage,
+                              ratingCount: document.ratingCount,
+                            ),
+                            if (document.favoritesCount > 0) ...[
+                              const SizedBox(width: 10),
+                              Icon(
+                                CupertinoIcons.heart_fill,
+                                size: 12,
+                                color: document.isFavorite ? danger : secondaryText,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${document.favoritesCount}',
+                                style: TextStyle(fontSize: 11.5, color: secondaryText),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Flexible(
+                              flex: 2,
+                              fit: FlexFit.loose,
+                              child: Text(
+                                priceLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: primaryText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                document.sellerName.isNotEmpty ? '· ${document.sellerName}' : '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: secondaryText),
+                              ),
+                            ),
+                            if (metaRight != null) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                flex: 2,
+                                fit: FlexFit.loose,
+                                child: Text(
+                                  metaRight,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: metaRightColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ],
                     ),
-                  ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (onToggleFavorite != null)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Semantics(
+                button: true,
+                label: document.isFavorite
+                    ? 'Retirer ${document.title} des favoris'
+                    : 'Ajouter ${document.title} aux favoris',
+                child: CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
+                  onPressed: onToggleFavorite,
+                  child: Icon(
+                    document.isFavorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                    size: 20,
+                    color: document.isFavorite ? danger : secondaryText,
+                  ),
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -551,6 +665,44 @@ class _CategoryChip extends StatelessWidget {
   }
 }
 
+class CatalogQuickSortBar extends StatelessWidget {
+  const CatalogQuickSortBar({
+    super.key,
+    required this.selectedSort,
+    required this.onSelectSort,
+  });
+
+  final CatalogSortOption selectedSort;
+  final ValueChanged<CatalogSortOption> onSelectSort;
+
+  static const List<CatalogSortOption> _quickOptions = [
+    CatalogSortOption.recent,
+    CatalogSortOption.priceAsc,
+    CatalogSortOption.priceDesc,
+    CatalogSortOption.ratingDesc,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          for (var i = 0; i < _quickOptions.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            _CategoryChip(
+              label: _quickOptions[i].label,
+              selected: selectedSort == _quickOptions[i],
+              onTap: () => onSelectSort(_quickOptions[i]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class CatalogFilterSelection {
   const CatalogFilterSelection({
     this.type,
@@ -623,9 +775,10 @@ class _CatalogFilterSheetBodyState extends State<_CatalogFilterSheetBody> {
     final accent = CupertinoDynamicColor.resolve(NrisaTheme.accent, context);
     final separator = CupertinoDynamicColor.resolve(NrisaTheme.separator, context);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           'Format',
@@ -761,6 +914,7 @@ class _CatalogFilterSheetBodyState extends State<_CatalogFilterSheetBody> {
           },
         ),
       ],
+      ),
     );
   }
 }

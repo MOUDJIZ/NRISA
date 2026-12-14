@@ -4,6 +4,7 @@ import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
 import 'catalog_api_client.dart';
 import 'catalog_models.dart';
+import 'document_social_api_client.dart';
 import 'low_bandwidth_controller.dart';
 
 class _CachedCatalogSnapshot {
@@ -20,10 +21,12 @@ class CatalogController extends ChangeNotifier {
   CatalogController({
     required this.apiClient,
     required this.authController,
+    DocumentSocialApiClient? socialApiClient,
     LowBandwidthController? lowBandwidthController,
     CatalogSearchFilter initialFilter = const CatalogSearchFilter(),
     this.preserveCustomLimit = false,
-  })  : _ownsLowBandwidth = lowBandwidthController == null,
+  })  : socialApiClient = socialApiClient ?? HttpDocumentSocialApiClient(),
+        _ownsLowBandwidth = lowBandwidthController == null,
         lowBandwidthController = lowBandwidthController ?? LowBandwidthController(),
         _filter = initialFilter,
         _lastAuthMode = authController.mode {
@@ -34,6 +37,7 @@ class CatalogController extends ChangeNotifier {
 
   final CatalogApiClient apiClient;
   final AuthController authController;
+  final DocumentSocialApiClient socialApiClient;
   final LowBandwidthController lowBandwidthController;
   final bool _ownsLowBandwidth;
   final bool preserveCustomLimit;
@@ -81,6 +85,7 @@ class CatalogController extends ChangeNotifier {
     return (_filter.category != null && _filter.category!.isNotEmpty) ||
         _filter.type != null ||
         _filter.inStock != null ||
+        _filter.favoritesOnly ||
         _filter.minPrice != null ||
         _filter.maxPrice != null ||
         _filter.sort != CatalogSortOption.recent;
@@ -91,6 +96,7 @@ class CatalogController extends ChangeNotifier {
     if (_filter.category != null && _filter.category!.isNotEmpty) count += 1;
     if (_filter.type != null) count += 1;
     if (_filter.inStock != null) count += 1;
+    if (_filter.favoritesOnly) count += 1;
     if (_filter.minPrice != null || _filter.maxPrice != null) count += 1;
     if (_filter.sort != CatalogSortOption.recent) count += 1;
     return count;
@@ -116,7 +122,7 @@ class CatalogController extends ChangeNotifier {
     final modeTag = authController.mode.name;
     return '$modeTag|${f.query ?? ''}|${f.category ?? ''}|${f.type?.wireValue ?? ''}|'
         '${f.country ?? ''}|${f.minPrice ?? ''}|${f.maxPrice ?? ''}|'
-        '${f.inStock ?? ''}|${f.sort.wireValue}|${f.compact}';
+        '${f.inStock ?? ''}|${f.favoritesOnly}|${f.sort.wireValue}|${f.compact}';
   }
 
   void _putPageCache(String key, _CachedCatalogSnapshot snapshot) {
@@ -412,6 +418,122 @@ class CatalogController extends ChangeNotifier {
       offset: 0,
     );
     await _reloadDocuments();
+  }
+
+  Future<void> setFavoritesOnly(bool enabled) async {
+    if (_filter.favoritesOnly == enabled && _hasLoadedOnce) return;
+    _filter = _filter.copyWith(favoritesOnly: enabled, offset: 0);
+    await _reloadDocuments();
+  }
+
+  Future<void> selectSort(CatalogSortOption sort) async {
+    if (_filter.sort == sort && _hasLoadedOnce) return;
+    _filter = _filter.copyWith(sort: sort, offset: 0);
+    await _reloadDocuments();
+  }
+
+  void applyFavoriteState(
+    String documentId, {
+    required bool isFavorite,
+    required int favoritesCount,
+  }) {
+    var changed = false;
+    final nextDocs = <CatalogDocumentSummary>[];
+    for (final doc in _documents) {
+      if (doc.id == documentId) {
+        changed = true;
+        if (_filter.favoritesOnly && !isFavorite) {
+          continue;
+        }
+        nextDocs.add(doc.copyWith(isFavorite: isFavorite, favoritesCount: favoritesCount));
+      } else {
+        nextDocs.add(doc);
+      }
+    }
+    if (changed) {
+      _documents = List<CatalogDocumentSummary>.unmodifiable(nextDocs);
+    }
+
+    for (final key in _detailCache.keys.toList()) {
+      final cached = _detailCache[key];
+      if (cached != null && cached.id == documentId) {
+        _detailCache[key] = cached.copyWith(
+          isFavorite: isFavorite,
+          favoritesCount: favoritesCount,
+        );
+      }
+    }
+
+    if (changed) {
+      _safeNotify();
+    }
+  }
+
+  void applyRatingSummary(
+    String documentId, {
+    required double average,
+    required int count,
+  }) {
+    var changed = false;
+    final nextDocs = _documents.map((doc) {
+      if (doc.id == documentId) {
+        changed = true;
+        return doc.copyWith(ratingAverage: average, ratingCount: count);
+      }
+      return doc;
+    }).toList();
+    if (changed) {
+      _documents = List<CatalogDocumentSummary>.unmodifiable(nextDocs);
+    }
+
+    for (final key in _detailCache.keys.toList()) {
+      final cached = _detailCache[key];
+      if (cached != null && cached.id == documentId) {
+        _detailCache[key] = cached.copyWith(ratingAverage: average, ratingCount: count);
+      }
+    }
+
+    if (changed) {
+      _safeNotify();
+    }
+  }
+
+  Future<FavoriteToggleResult?> toggleFavorite(CatalogDocumentSummary doc) async {
+    if (authController.mode != AuthMode.authenticated) return null;
+
+    final previousFav = doc.isFavorite;
+    final previousCount = doc.favoritesCount;
+    final optimisticFav = !previousFav;
+    final optimisticCount = optimisticFav
+        ? previousCount + 1
+        : (previousCount > 0 ? previousCount - 1 : 0);
+
+    applyFavoriteState(
+      doc.id,
+      isFavorite: optimisticFav,
+      favoritesCount: optimisticCount,
+    );
+
+    try {
+      final result = await authController.runAuthenticated(
+        (token) => optimisticFav
+            ? socialApiClient.addFavorite(documentId: doc.id, accessToken: token)
+            : socialApiClient.removeFavorite(documentId: doc.id, accessToken: token),
+      );
+      applyFavoriteState(
+        doc.id,
+        isFavorite: result.isFavorite,
+        favoritesCount: result.favoritesCount,
+      );
+      return result;
+    } catch (_) {
+      applyFavoriteState(
+        doc.id,
+        isFavorite: previousFav,
+        favoritesCount: previousCount,
+      );
+      rethrow;
+    }
   }
 
   Future<void> resetFilters({bool keepQuery = false}) async {

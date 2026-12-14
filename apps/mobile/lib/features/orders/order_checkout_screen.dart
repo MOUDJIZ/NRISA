@@ -26,6 +26,7 @@ class OrderCheckoutScreen extends StatefulWidget {
     required this.documentTitle,
     required this.initialAddress,
     required this.authController,
+    this.initialQuantity = 1,
     this.orderClient,
     this.addressClient,
     this.locationService,
@@ -36,6 +37,7 @@ class OrderCheckoutScreen extends StatefulWidget {
   final String documentTitle;
   final DeliveryAddress initialAddress;
   final AuthController authController;
+  final int initialQuantity;
   final OrderApiClient? orderClient;
   final DeliveryAddressApiClient? addressClient;
   final DeviceLocationService? locationService;
@@ -50,7 +52,7 @@ class _OrderCheckoutScreenState extends State<OrderCheckoutScreen> {
       widget.orderClient ?? HttpOrderApiClient(baseUrl: widget.apiBaseUrl);
 
   late DeliveryAddress _address = widget.initialAddress;
-  int _quantity = 1;
+  late int _quantity = widget.initialQuantity.clamp(1, 20);
   bool _isLoadingQuote = true;
   String? _quoteError;
   OrderQuote? _quote;

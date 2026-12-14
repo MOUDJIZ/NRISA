@@ -5,7 +5,7 @@ import { getSetting } from './settings';
 
 export type DocumentType = 'physical' | 'digital';
 export type DocumentValidationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
-export type CatalogSortOption = 'recent' | 'price_asc' | 'price_desc' | 'title_asc';
+export type CatalogSortOption = 'recent' | 'price_asc' | 'price_desc' | 'rating_desc' | 'title_asc';
 
 export interface CatalogCategorySummary {
   id: string;
@@ -38,6 +38,10 @@ export interface CatalogDocumentSummary {
   inStock: boolean;
   pageCount: number | null;
   sellerName: string;
+  ratingAverage: number;
+  ratingCount: number;
+  favoritesCount: number;
+  isFavorite: boolean;
   createdAt: string;
 }
 
@@ -64,6 +68,10 @@ export interface CatalogDocumentDetail {
   };
   requiresAuthForFullText: boolean;
   requiresAuthForPurchase: boolean;
+  ratingAverage: number;
+  ratingCount: number;
+  favoritesCount: number;
+  isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -76,6 +84,7 @@ export interface CatalogSearchParams {
   minPrice?: number;
   maxPrice?: number;
   inStock?: boolean;
+  favoritesOnly?: boolean;
   compact?: boolean;
   sort: CatalogSortOption;
   limit: number;
@@ -105,6 +114,7 @@ export interface CatalogListResult {
     minPrice: number | null;
     maxPrice: number | null;
     inStock: boolean | null;
+    favoritesOnly: boolean;
     compact: boolean;
     sort: CatalogSortOption;
   };
@@ -131,6 +141,10 @@ interface CatalogDocumentDbRow {
   validation_status: DocumentValidationStatus;
   rights_certified: number;
   page_count: number | null;
+  rating_average: number | null;
+  rating_count: number | null;
+  favorites_count: number | null;
+  is_favorite: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -146,7 +160,13 @@ interface CatalogCategoryDbRow {
 }
 
 const VALID_DOC_TYPES = new Set<DocumentType>(['physical', 'digital']);
-const VALID_SORTS = new Set<CatalogSortOption>(['recent', 'price_asc', 'price_desc', 'title_asc']);
+const VALID_SORTS = new Set<CatalogSortOption>([
+  'recent',
+  'price_asc',
+  'price_desc',
+  'rating_desc',
+  'title_asc',
+]);
 const VALID_CATEGORY_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
 const VALID_COUNTRY_REGEX = /^[A-Za-z]{2}$/;
 
@@ -154,6 +174,7 @@ const SORT_ORDER_SQL: Record<CatalogSortOption, string> = {
   recent: 'd.created_at DESC, d.rowid DESC',
   price_asc: 'd.price_amount ASC, d.created_at DESC',
   price_desc: 'd.price_amount DESC, d.created_at DESC',
+  rating_desc: 'rating_average DESC, rating_count DESC, d.created_at DESC, d.rowid DESC',
   title_asc: 'LOWER(d.title) ASC, d.created_at DESC',
 };
 
@@ -231,6 +252,18 @@ export function parseCatalogSearchParams(query: Record<string, string | undefine
     inStock = clean === 'true';
   }
 
+  let favoritesOnly = false;
+  if (query.favoritesOnly !== undefined && query.favoritesOnly.trim() !== '') {
+    const cleanFav = query.favoritesOnly.trim().toLowerCase();
+    if (cleanFav === 'true' || cleanFav === '1') {
+      favoritesOnly = true;
+    } else if (cleanFav === 'false' || cleanFav === '0') {
+      favoritesOnly = false;
+    } else {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Paramètre favoritesOnly invalide (true ou false).');
+    }
+  }
+
   let compact = false;
   if (query.compact !== undefined && query.compact.trim() !== '') {
     const cleanCompact = query.compact.trim().toLowerCase();
@@ -256,6 +289,7 @@ export function parseCatalogSearchParams(query: Record<string, string | undefine
     ...(minPrice !== undefined ? { minPrice } : {}),
     ...(maxPrice !== undefined ? { maxPrice } : {}),
     ...(inStock !== undefined ? { inStock } : {}),
+    favoritesOnly,
     compact,
     sort: rawSort as CatalogSortOption,
     limit: parseBoundedInt(query.limit, compact ? 10 : 20, 1, 50),
@@ -281,6 +315,7 @@ function resolveCategoryRef(row: CatalogDocumentDbRow): CatalogDocumentCategoryR
 function buildPublicWhereClause(
   params: CatalogSearchParams,
   allowedTypes: DocumentType[],
+  userId: string | null = null,
 ): { whereSql: string; bindings: unknown[]; impossible: boolean } {
   if (allowedTypes.length === 0) {
     return { whereSql: '', bindings: [], impossible: true };
@@ -333,6 +368,16 @@ function buildPublicWhereClause(
     conditions.push("(d.doc_type = 'digital' OR d.stock_quantity > 0)");
   } else if (params.inStock === false) {
     conditions.push("(d.doc_type = 'physical' AND d.stock_quantity = 0)");
+  }
+
+  if (params.favoritesOnly) {
+    if (!userId) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Connectez-vous pour consulter vos favoris.');
+    }
+    conditions.push(
+      'EXISTS (SELECT 1 FROM document_favorites uf WHERE uf.document_id = d.id AND uf.user_id = ?)',
+    );
+    bindings.push(userId);
   }
 
   return {
@@ -414,14 +459,19 @@ export async function listCatalogCategories(
 export async function listCatalogDocuments(
   env: EnvBindings,
   params: CatalogSearchParams,
-  context: { isAuthenticated: boolean },
+  context: { isAuthenticated: boolean; userId?: string | null },
 ): Promise<CatalogListResult> {
   const [salesRules, visitorRules] = await Promise.all([
     getSetting(env, 'sales.rules'),
     getSetting(env, 'catalog.visitor_rules'),
   ]);
   const allowedTypes = resolveAllowedDocTypes(salesRules);
-  const { whereSql, bindings, impossible } = buildPublicWhereClause(params, allowedTypes);
+  const viewerUserId = context.userId ?? null;
+  const { whereSql, bindings, impossible } = buildPublicWhereClause(
+    params,
+    allowedTypes,
+    viewerUserId,
+  );
 
   const actor = context.isAuthenticated ? 'user' : 'visitor';
   const isCompact = params.compact === true;
@@ -442,6 +492,7 @@ export async function listCatalogDocuments(
       minPrice: params.minPrice ?? null,
       maxPrice: params.maxPrice ?? null,
       inStock: params.inStock ?? null,
+      favoritesOnly: Boolean(params.favoritesOnly),
       compact: isCompact,
       sort: params.sort,
     },
@@ -492,6 +543,13 @@ export async function listCatalogDocuments(
 
   // Exécuter COUNT(*) et la page en un seul aller-retour D1 (batch) sans charger full_description
   const orderBySql = SORT_ORDER_SQL[params.sort];
+  const favSelectSql = viewerUserId
+    ? 'CASE WHEN EXISTS (SELECT 1 FROM document_favorites uf WHERE uf.document_id = d.id AND uf.user_id = ?) THEN 1 ELSE 0 END AS is_favorite'
+    : '0 AS is_favorite';
+  const rowBindings: unknown[] = viewerUserId
+    ? [viewerUserId, ...bindings, effectiveLimit, params.offset]
+    : [...bindings, effectiveLimit, params.offset];
+
   const rowsStmt = env.DB.prepare(
     `SELECT
        d.id,
@@ -513,16 +571,30 @@ export async function listCatalogDocuments(
        d.validation_status,
        d.rights_certified,
        df.page_count AS page_count,
+       ROUND(COALESCE(rs.avg_rating, 0), 1) AS rating_average,
+       COALESCE(rs.review_count, 0) AS rating_count,
+       COALESCE(fs.fav_count, 0) AS favorites_count,
+       ${favSelectSql},
        d.created_at,
        d.updated_at
      FROM documents d
      INNER JOIN users u ON u.id = d.seller_id
      LEFT JOIN categories c ON (c.id = d.category_id OR (d.category_id IS NULL AND c.slug = d.category))
      LEFT JOIN document_files df ON df.document_id = d.id
+     LEFT JOIN (
+       SELECT document_id, AVG(rating) AS avg_rating, COUNT(*) AS review_count
+       FROM document_reviews
+       GROUP BY document_id
+     ) rs ON rs.document_id = d.id
+     LEFT JOIN (
+       SELECT document_id, COUNT(*) AS fav_count
+       FROM document_favorites
+       GROUP BY document_id
+     ) fs ON fs.document_id = d.id
      ${whereSql}
      ORDER BY ${orderBySql}
      LIMIT ? OFFSET ?`,
-  ).bind(...bindings, effectiveLimit, params.offset);
+  ).bind(...rowBindings);
 
   const [countRes, rowsRes] = await env.DB.batch([countStmt, rowsStmt]);
   const countRow = (countRes?.results?.[0] as { total?: number } | undefined) ?? undefined;
@@ -575,6 +647,10 @@ export async function listCatalogDocuments(
       inStock: row.doc_type === 'digital' || row.stock_quantity > 0,
       pageCount: row.doc_type === 'digital' ? row.page_count : null,
       sellerName: row.seller_name,
+      ratingAverage: Number(row.rating_average ?? 0),
+      ratingCount: Number(row.rating_count ?? 0),
+      favoritesCount: Number(row.favorites_count ?? 0),
+      isFavorite: Number(row.is_favorite ?? 0) === 1,
       createdAt: row.created_at,
     };
   });
@@ -596,13 +672,18 @@ export async function listCatalogDocuments(
 export async function getCatalogDocumentById(
   env: EnvBindings,
   documentId: string,
-  context: { isAuthenticated: boolean },
+  context: { isAuthenticated: boolean; userId?: string | null },
 ): Promise<CatalogDocumentDetail> {
   const [salesRules, visitorRules] = await Promise.all([
     getSetting(env, 'sales.rules'),
     getSetting(env, 'catalog.visitor_rules'),
   ]);
   const allowedTypes = resolveAllowedDocTypes(salesRules);
+  const viewerUserId = context.userId ?? null;
+  const favSelectSql = viewerUserId
+    ? 'CASE WHEN EXISTS (SELECT 1 FROM document_favorites uf WHERE uf.document_id = d.id AND uf.user_id = ?) THEN 1 ELSE 0 END AS is_favorite'
+    : '0 AS is_favorite';
+  const detailBindings: unknown[] = viewerUserId ? [viewerUserId, documentId] : [documentId];
 
   const row = await env.DB.prepare(
     `SELECT
@@ -626,18 +707,32 @@ export async function getCatalogDocumentById(
        d.validation_status,
        d.rights_certified,
        df.page_count AS page_count,
+       ROUND(COALESCE(rs.avg_rating, 0), 1) AS rating_average,
+       COALESCE(rs.review_count, 0) AS rating_count,
+       COALESCE(fs.fav_count, 0) AS favorites_count,
+       ${favSelectSql},
        d.created_at,
        d.updated_at
      FROM documents d
      INNER JOIN users u ON u.id = d.seller_id
      LEFT JOIN categories c ON (c.id = d.category_id OR (d.category_id IS NULL AND c.slug = d.category))
      LEFT JOIN document_files df ON df.document_id = d.id
+     LEFT JOIN (
+       SELECT document_id, AVG(rating) AS avg_rating, COUNT(*) AS review_count
+       FROM document_reviews
+       GROUP BY document_id
+     ) rs ON rs.document_id = d.id
+     LEFT JOIN (
+       SELECT document_id, COUNT(*) AS fav_count
+       FROM document_favorites
+       GROUP BY document_id
+     ) fs ON fs.document_id = d.id
      WHERE d.id = ?
        AND d.validation_status = 'approved'
        AND u.status = 'active'
      LIMIT 1`,
   )
-    .bind(documentId)
+    .bind(...detailBindings)
     .first<CatalogDocumentDbRow>();
 
   if (!row || !allowedTypes.includes(row.doc_type)) {
@@ -672,6 +767,10 @@ export async function getCatalogDocumentById(
       },
       requiresAuthForFullText: true,
       requiresAuthForPurchase: true,
+      ratingAverage: Number(row.rating_average ?? 0),
+      ratingCount: Number(row.rating_count ?? 0),
+      favoritesCount: Number(row.favorites_count ?? 0),
+      isFavorite: false,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -700,6 +799,10 @@ export async function getCatalogDocumentById(
     },
     requiresAuthForFullText: false,
     requiresAuthForPurchase: false,
+    ratingAverage: Number(row.rating_average ?? 0),
+    ratingCount: Number(row.rating_count ?? 0),
+    favoritesCount: Number(row.favorites_count ?? 0),
+    isFavorite: Number(row.is_favorite ?? 0) === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

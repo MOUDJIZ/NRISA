@@ -9,6 +9,11 @@ import {
   parseCatalogSearchParams,
   parseCountryQueryParam,
 } from '../lib/catalog';
+import {
+  deleteMyDocumentReview,
+  listDocumentReviews,
+  upsertMyDocumentReview,
+} from '../lib/document-social';
 import { AppError } from '../lib/errors';
 import { recordSecurityEvent } from '../lib/security-alerts';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth';
@@ -36,14 +41,19 @@ export function createCatalogRoutes() {
       minPrice: c.req.query('minPrice'),
       maxPrice: c.req.query('maxPrice'),
       inStock: c.req.query('inStock'),
+      favoritesOnly: c.req.query('favoritesOnly'),
       compact: c.req.query('compact'),
       sort: c.req.query('sort'),
       limit: c.req.query('limit'),
       offset: c.req.query('offset'),
     });
 
-    const isAuthenticated = Boolean(c.get('authUser'));
-    const result = await listCatalogDocuments(c.env, params, { isAuthenticated });
+    const authUser = c.get('authUser');
+    const isAuthenticated = Boolean(authUser);
+    const result = await listCatalogDocuments(c.env, params, {
+      isAuthenticated,
+      userId: authUser?.id ?? null,
+    });
     c.header(
       'Cache-Control',
       isAuthenticated
@@ -55,8 +65,12 @@ export function createCatalogRoutes() {
   });
 
   routes.get('/documents/:id', async (c) => {
-    const isAuthenticated = Boolean(c.get('authUser'));
-    const document = await getCatalogDocumentById(c.env, c.req.param('id'), { isAuthenticated });
+    const authUser = c.get('authUser');
+    const isAuthenticated = Boolean(authUser);
+    const document = await getCatalogDocumentById(c.env, c.req.param('id'), {
+      isAuthenticated,
+      userId: authUser?.id ?? null,
+    });
     c.header(
       'Cache-Control',
       isAuthenticated
@@ -65,6 +79,41 @@ export function createCatalogRoutes() {
     );
     c.header('Vary', 'Authorization');
     return c.json({ document });
+  });
+
+  routes.get('/documents/:id/reviews', async (c) => {
+    const authUser = c.get('authUser');
+    const page = await listDocumentReviews(c.env, c.req.param('id'), {
+      viewerUserId: authUser?.id ?? null,
+      limit: c.req.query('limit'),
+      offset: c.req.query('offset'),
+    });
+    c.header('Vary', 'Authorization');
+    return c.json(page);
+  });
+
+  routes.put('/documents/:id/reviews/me', requireAuth, requireRole('client'), async (c) => {
+    const authUser = c.get('authUser')!;
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      throw new AppError(400, 'INVALID_JSON', 'Corps JSON invalide.');
+    }
+    const ipAddress = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null;
+    const result = await upsertMyDocumentReview(c.env, {
+      documentId: c.req.param('id'),
+      userId: authUser.id,
+      rawBody: raw,
+      ipAddress,
+    });
+    return c.json(result);
+  });
+
+  routes.delete('/documents/:id/reviews/me', requireAuth, requireRole('client'), async (c) => {
+    const authUser = c.get('authUser')!;
+    const result = await deleteMyDocumentReview(c.env, c.req.param('id'), authUser.id);
+    return c.json(result);
   });
 
   routes.get('/documents/:id/cover', async (c) => {
