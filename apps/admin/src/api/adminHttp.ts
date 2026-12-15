@@ -32,16 +32,20 @@ export function readAdminCsrfToken(): string | null {
 function alignLocalDevLoopbackHost(input: RequestInfo | URL): RequestInfo | URL {
   if (typeof window === 'undefined') return input;
   const pageHost = window.location.hostname;
-  if (pageHost !== 'localhost' && pageHost !== '127.0.0.1') return input;
   if (typeof input === 'string') {
     try {
       const parsed = new URL(input);
-      if (
-        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
-        parsed.hostname !== pageHost
-      ) {
-        parsed.hostname = pageHost;
-        return parsed.toString();
+      if (pageHost === 'localhost' || pageHost === '127.0.0.1') {
+        if (
+          (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
+          parsed.hostname !== pageHost
+        ) {
+          parsed.hostname = pageHost;
+          return parsed.toString();
+        }
+      } else if (parsed.hostname === '127.0.0.1' && parsed.port === '8787') {
+        // En production/staging déployé sans VITE_API_URL, utiliser le proxy Same-Origin (/v1/...)
+        return `${parsed.pathname}${parsed.search}`;
       }
     } catch {
       return input;
