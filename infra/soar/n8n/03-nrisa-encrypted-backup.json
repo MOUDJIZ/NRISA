@@ -1,0 +1,188 @@
+{
+  "name": "NRISA — 03 Sauvegarde Chiffrée Quotidienne D1 (AES-256-GCM)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "tags": [
+    { "name": "nrisa" },
+    { "name": "backup" },
+    { "name": "security" }
+  ],
+  "nodes": [
+    {
+      "id": "cron-daily-backup",
+      "name": "Cron Quotidien (02h00 UTC)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 2 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cloudflare-d1-export",
+      "name": "Cloudflare D1 — Export SQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.cloudflare.com/client/v4/accounts/{{ $env.CLOUDFLARE_ACCOUNT_ID }}/d1/database/{{ $env.CLOUDFLARE_D1_DATABASE_ID }}/export",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.CLOUDFLARE_D1_BACKUP_TOKEN }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"output_format\":\"polling\",\"dump_options\":{\"no_schema\":false,\"no_data\":false}}"
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "download-d1-dump",
+      "name": "Télécharger Dump D1 Signé",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.result?.signed_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "compress-and-encrypt-aes256",
+      "name": "Compresser GZIP & Chiffrer AES-256-GCM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 300],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('node:crypto');\nconst zlib = require('node:zlib');\n\nconst keyMaterial = process.env.BACKUP_ENCRYPTION_KEY || '';\nif (!keyMaterial || keyMaterial.length < 32) {\n  return { json: { ok: false, error: 'BACKUP_ENCRYPTION_KEY manquante ou trop courte (32+ car.).' } };\n}\n\nconst dumpText = typeof $input.item.json.data === 'string' ? $input.item.json.data : '';\nif (!dumpText || dumpText.length < 20) {\n  return { json: { ok: false, error: 'Dump SQL D1 vide ou échec export.' } };\n}\n\nconst compressed = zlib.gzipSync(Buffer.from(dumpText, 'utf8'), { level: 9 });\nconst key = crypto.createHash('sha256').update(`nrisa-d1-backup-v1:${keyMaterial}`).digest();\nconst iv = crypto.randomBytes(12);\nconst cipher = crypto.createCipheriv('aes-256-gcm', key, iv);\nconst ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);\nconst authTag = cipher.getAuthTag();\n\n// Format binaire : magic(6) + iv(12) + authTag(16) + ciphertext\nconst header = Buffer.from('NRBKP1', 'ascii');\nconst artifact = Buffer.concat([header, iv, authTag, ciphertext]);\nconst sha256 = crypto.createHash('sha256').update(artifact).digest('hex');\nconst dateStamp = new Date().toISOString().replace(/[:.]/g, '-');\nconst fileName = `nrisa-d1-prod-${dateStamp}.sql.gz.aes256gcm`;\n\nreturn {\n  json: {\n    ok: true,\n    fileName,\n    sizeBytes: artifact.length,\n    sha256,\n    encryptedBase64: artifact.toString('base64'),\n  },\n};\n"
+      }
+    },
+    {
+      "id": "upload-immutable-storage",
+      "name": "Envoyer vers Stockage Immuable Distant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 300],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.BACKUP_IMMUTABLE_ENDPOINT }}/{{ $json.fileName }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.BACKUP_STORAGE_TOKEN }}" },
+            { "name": "Content-Type", "value": "application/octet-stream" },
+            { "name": "X-NRISA-Backup-SHA256", "value": "={{ $json.sha256 }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.encryptedBase64 }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "if-backup-ok",
+      "name": "IF Sauvegarde Chiffrée Réussie",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1420, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-bkp-ok",
+              "leftValue": "={{ $('Compresser GZIP & Chiffrer AES-256-GCM').item.json.ok && !$json.error }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "notify-backup-ok",
+      "name": "Telegram — Confirmation Sauvegarde",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1660, 200],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: '✅ NRISA Sauvegarde D1 Chiffrée (AES-256-GCM) réussie\\nFichier : ' + $('Compresser GZIP & Chiffrer AES-256-GCM').item.json.fileName + '\\nTaille : ' + $('Compresser GZIP & Chiffrer AES-256-GCM').item.json.sizeBytes + ' octets\\nSHA-256 : ' + $('Compresser GZIP & Chiffrer AES-256-GCM').item.json.sha256 }) }}"
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "notify-backup-failed",
+      "name": "Telegram — Alerte Échec Sauvegarde",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1660, 400],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: '🚨 ÉCHEC CRITIQUE — Sauvegarde quotidienne NRISA D1\\nErreur : ' + ($('Compresser GZIP & Chiffrer AES-256-GCM').item.json.error || $json.error?.message || 'Erreur upload stockage immuable') }) }}"
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Cron Quotidien (02h00 UTC)": {
+      "main": [[{ "node": "Cloudflare D1 — Export SQL", "type": "main", "index": 0 }]]
+    },
+    "Cloudflare D1 — Export SQL": {
+      "main": [[{ "node": "Télécharger Dump D1 Signé", "type": "main", "index": 0 }]]
+    },
+    "Télécharger Dump D1 Signé": {
+      "main": [[{ "node": "Compresser GZIP & Chiffrer AES-256-GCM", "type": "main", "index": 0 }]]
+    },
+    "Compresser GZIP & Chiffrer AES-256-GCM": {
+      "main": [[{ "node": "Envoyer vers Stockage Immuable Distant", "type": "main", "index": 0 }]]
+    },
+    "Envoyer vers Stockage Immuable Distant": {
+      "main": [[{ "node": "IF Sauvegarde Chiffrée Réussie", "type": "main", "index": 0 }]]
+    },
+    "IF Sauvegarde Chiffrée Réussie": {
+      "main": [
+        [{ "node": "Telegram — Confirmation Sauvegarde", "type": "main", "index": 0 }],
+        [{ "node": "Telegram — Alerte Échec Sauvegarde", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "pinData": {}
+}

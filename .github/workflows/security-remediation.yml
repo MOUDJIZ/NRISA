@@ -1,0 +1,130 @@
+name: NRISA Security Remediation PR (Human-Approved)
+
+on:
+  repository_dispatch:
+    types: [nrisa-security-remediation]
+  workflow_dispatch:
+    inputs:
+      incidentId:
+        description: 'Identifiant incident anonymisé (ex: inc_manual_01)'
+        required: true
+        type: string
+      eventType:
+        description: 'Type d’événement sécurité'
+        required: true
+        type: string
+      surface:
+        description: 'Côté touché (auth, admin, payments, mobile, reader, system)'
+        required: true
+        type: string
+      rootCause:
+        description: 'Diagnostic résumé (anonymisé DLP)'
+        required: true
+        type: string
+      recommendedFix:
+        description: 'Correctif recommandé'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare_remediation_pr:
+    name: Vérifier sécurité & ouvrir PR de remédiation (Revue humaine obligatoire)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier le lint sécurité (ESLint + eslint-plugin-security)
+        run: npm run lint
+
+      - name: Vérifier les types TypeScript
+        run: npm run typecheck
+
+      - name: Audit des dépendances de production
+        run: npm run audit:deps:prod
+
+      - name: Exécuter la suite de tests de sécurité et pentest
+        run: npm run test:security
+
+      - name: Détection de secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+      - name: Préparer la branche isolée et le rapport anonymisé (DLP)
+        id: incident
+        env:
+          RAW_INCIDENT_ID: ${{ github.event.client_payload.incidentId || inputs.incidentId }}
+          RAW_EVENT_TYPE: ${{ github.event.client_payload.eventType || inputs.eventType }}
+          RAW_SURFACE: ${{ github.event.client_payload.surface || inputs.surface }}
+          RAW_RISK_LEVEL: ${{ github.event.client_payload.riskLevel || 'high' }}
+          RAW_ROOT_CAUSE: ${{ github.event.client_payload.rootCause || inputs.rootCause }}
+          RAW_RECOMMENDED_FIX: ${{ github.event.client_payload.recommendedFix || inputs.recommendedFix }}
+          RAW_FILES: ${{ join(github.event.client_payload.filesToInspect, ', ') }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const cleanId = (process.env.RAW_INCIDENT_ID || "inc_unknown").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "inc_unknown";
+            const cleanText = (v, max = 600) => String(v || "").replace(/[<>`]/g, "").replace(/\r?\n/g, " ").trim().slice(0, max);
+            const branch = `security/${cleanId}`;
+            const dir = path.join("docs", "security-incidents");
+            fs.mkdirSync(dir, { recursive: true });
+            const filePath = path.join(dir, `${cleanId}.md`);
+            const md = [
+              `# Incident Sécurité — ${cleanId}`,
+              "",
+              `- **Type d’événement** : ${cleanText(process.env.RAW_EVENT_TYPE, 80)}`,
+              `- **Côté touché** : ${cleanText(process.env.RAW_SURFACE, 40)}`,
+              `- **Gravité** : ${cleanText(process.env.RAW_RISK_LEVEL, 20)}`,
+              `- **Fichiers à inspecter** : ${cleanText(process.env.RAW_FILES || "À confirmer lors de la revue", 300)}`,
+              "",
+              "## Diagnostic (anonymisé DLP)",
+              cleanText(process.env.RAW_ROOT_CAUSE, 600),
+              "",
+              "## Correctif recommandé",
+              cleanText(process.env.RAW_RECOMMENDED_FIX, 600),
+              "",
+              "## Checklist obligatoire avant fusion",
+              "- [ ] Correctif vérifié manuellement par un développeur",
+              "- [ ] Tests unitaires et `npm run test:security` verts",
+              "- [ ] Aucune donnée sensible ni secret exposé",
+              "",
+            ].join("\n");
+            fs.writeFileSync(filePath, md, "utf8");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `branch=${branch}\nincident_id=${cleanId}\nfile_path=${filePath}\n`);
+          '
+
+      - name: Créer la Pull Request en brouillon (aucun push direct sur main)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH_NAME: ${{ steps.incident.outputs.branch }}
+          INCIDENT_ID: ${{ steps.incident.outputs.incident_id }}
+          REPORT_FILE: ${{ steps.incident.outputs.file_path }}
+        run: |
+          git config user.name "nrisa-soar-bot[bot]"
+          git config user.email "nrisa-soar-bot@users.noreply.github.com"
+          git checkout -b "$BRANCH_NAME"
+          git add "$REPORT_FILE"
+          git commit -m "security: triage report for incident $INCIDENT_ID (human-approved)"
+          git push origin "$BRANCH_NAME"
+          gh pr create \
+            --draft \
+            --base main \
+            --head "$BRANCH_NAME" \
+            --title "🛡️ [Sécurité] Remédiation incident $INCIDENT_ID" \
+            --body "Pull Request ouverte **après approbation humaine** depuis le workflow SOAR n8n. Vérifiez le rapport dans \`$REPORT_FILE\`, appliquez le correctif final et vérifiez que toute la CI sécurité est verte avant de fusionner."

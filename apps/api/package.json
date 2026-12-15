@@ -10,7 +10,7 @@
     "lint": "eslint src tests",
     "test": "vitest run",
     "test:load": "vitest run tests/load-performance.test.ts",
-    "test:security": "vitest run tests/pentest-phase1.test.ts tests/pentest-final.test.ts tests/security-protection.test.ts tests/cross-role-matrix.test.ts tests/security-alerts-channels.test.ts",
+    "test:security": "vitest run tests/pentest-phase1.test.ts tests/pentest-final.test.ts tests/security-protection.test.ts tests/cross-role-matrix.test.ts tests/security-alerts-channels.test.ts tests/soar-workflows.test.ts",
     "load:k6": "k6 run load-tests/nrisa-load.k6.js",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
