@@ -1,4 +1,4 @@
-name = "nrisa-admin"
+name = "nrisa"
 main = "./worker.ts"
 compatibility_date = "2025-02-01"
 
