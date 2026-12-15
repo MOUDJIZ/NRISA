@@ -29,9 +29,31 @@ export function readAdminCsrfToken(): string | null {
   return memoryCsrfToken;
 }
 
+function alignLocalDevLoopbackHost(input: RequestInfo | URL): RequestInfo | URL {
+  if (typeof window === 'undefined') return input;
+  const pageHost = window.location.hostname;
+  if (pageHost !== 'localhost' && pageHost !== '127.0.0.1') return input;
+  if (typeof input === 'string') {
+    try {
+      const parsed = new URL(input);
+      if (
+        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
+        parsed.hostname !== pageHost
+      ) {
+        parsed.hostname = pageHost;
+        return parsed.toString();
+      }
+    } catch {
+      return input;
+    }
+  }
+  return input;
+}
+
 /**
  * Wrapper fetch sécurisé pour l'interface Admin :
  * - Envoie systématiquement `credentials: 'include'` pour transmettre le cookie HttpOnly `nrisa_admin_session`.
+ * - Aligne localhost / 127.0.0.1 en développement local pour rester Same-Site avec `SameSite=Strict`.
  * - Supprime tout en-tête Authorization factice (`__cookie_session__`) afin de ne jamais exposer de JWT côté JS.
  * - Ajoute automatiquement `X-CSRF-Token` sur les requêtes modificatrices (POST, PUT, PATCH, DELETE).
  */
@@ -55,7 +77,7 @@ export function adminFetch(input: RequestInfo | URL, init: RequestInit = {}): Pr
     }
   }
 
-  return fetch(input, {
+  return fetch(alignLocalDevLoopbackHost(input), {
     ...init,
     credentials: 'include',
     headers,

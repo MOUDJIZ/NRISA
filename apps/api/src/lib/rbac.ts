@@ -402,6 +402,26 @@ export const ROUTE_ACCESS_MANIFEST: readonly RoutePolicyEntry[] = [
   },
   {
     method: 'GET',
+    path: '/v1/admin/security-alerts/config',
+    policy: 'admin_permission:settings:manage',
+  },
+  {
+    method: 'PUT',
+    path: '/v1/admin/security-alerts/config',
+    policy: 'admin_permission:settings:manage',
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/security-alerts/test',
+    policy: 'admin_permission:settings:manage',
+  },
+  {
+    method: 'GET',
+    path: '/v1/admin/security-alerts/deliveries',
+    policy: 'admin_permission:security_logs:view',
+  },
+  {
+    method: 'GET',
     path: '/v1/admin/audit-logs',
     policy: 'admin_permission:audit_logs:view',
   },

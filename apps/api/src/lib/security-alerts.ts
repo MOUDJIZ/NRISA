@@ -1,5 +1,9 @@
 import type { EnvBindings } from '../types/env';
 import type { SmsProvider } from './sms';
+import {
+  dispatchSecurityIncidentAlert,
+  getDbAlertRuntime,
+} from './security-alert-dispatcher';
 
 export interface SecurityEventInput {
   userId: string | null;
@@ -27,6 +31,26 @@ export async function recordSecurityEvent(
       JSON.stringify(params.details ?? {}),
     )
     .run();
+
+  const runtime = getDbAlertRuntime(db);
+  if (runtime) {
+    const dispatchPromise = dispatchSecurityIncidentAlert(
+      runtime.env,
+      {
+        eventType: params.eventType,
+        userId: params.userId,
+        ipAddress: params.ipAddress,
+        deviceInfo: params.deviceInfo,
+        details: params.details,
+      },
+      { transport: runtime.transport },
+    );
+    if (runtime.waitUntil) {
+      runtime.waitUntil(dispatchPromise);
+    } else {
+      await dispatchPromise;
+    }
+  }
 }
 
 export async function isNewDeviceForUser(

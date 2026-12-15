@@ -4,6 +4,7 @@ import type { AppContext } from '../types/env';
 import { AppError } from '../lib/errors';
 import { timingSafeEqualHex } from '../lib/crypto';
 import { Logger } from '../lib/logger';
+import { recordSecurityEvent } from '../lib/security-alerts';
 
 export const requestContextMiddleware: MiddlewareHandler<AppContext> = async (c, next) => {
   const requestId = c.req.header('x-request-id') || crypto.randomUUID();
@@ -53,6 +54,19 @@ export const wafAndPayloadGuardMiddleware: MiddlewareHandler<AppContext> = async
     const aHex = Array.from(enc.encode(provided), (b) => b.toString(16).padStart(2, '0')).join('');
     const bHex = Array.from(enc.encode(originSecret), (b) => b.toString(16).padStart(2, '0')).join('');
     if (!timingSafeEqualHex(aHex, bHex)) {
+      if (c.env?.DB) {
+        try {
+          await recordSecurityEvent(c.env.DB, {
+            userId: null,
+            eventType: 'waf_origin_rejected',
+            ipAddress: c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null,
+            deviceInfo: c.req.header('user-agent') || null,
+            details: { path: c.req.path, method: c.req.method },
+          });
+        } catch {
+          // Ne jamais masquer le 403 si la base n'est pas initialisée
+        }
+      }
       throw new AppError(403, 'WAF_ORIGIN_FORBIDDEN', 'Accès direct non autorisé.');
     }
   }

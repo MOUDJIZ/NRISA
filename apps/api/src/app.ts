@@ -8,6 +8,10 @@ import { getPublicBrandingConfig, servePublicBrandingLogo } from './lib/branding
 import { getPublicOtpPolicy, type EmailOtpProvider } from './lib/otp-providers';
 import type { TurnstileVerifier } from './lib/turnstile';
 import {
+  registerDbAlertRuntime,
+  type SecurityAlertTransport,
+} from './lib/security-alert-dispatcher';
+import {
   requestContextMiddleware,
   securityHeadersMiddleware,
   strictCorsMiddleware,
@@ -33,6 +37,7 @@ import { createAdminRefundsRoutes } from './routes/admin-refunds';
 import { createAdminReportsRoutes } from './routes/admin-reports';
 import { createAdminRoleRequestsRoutes } from './routes/admin-role-requests';
 import { createAdminSecurityRoutes } from './routes/admin-security';
+import { createAdminSecurityAlertsRoutes } from './routes/admin-security-alerts';
 import { createAdminSettingsRoutes } from './routes/admin-settings';
 import { createAdminStatsRoutes } from './routes/admin-stats';
 import { createAdminSubscriptionsRoutes } from './routes/admin-subscriptions';
@@ -65,10 +70,31 @@ export interface CreateAppOptions {
   turnstileVerifier?: TurnstileVerifier;
   appIntegrityVerifier?: AppIntegrityVerifier;
   paymentAggregator?: PaymentAggregator;
+  securityAlertTransport?: SecurityAlertTransport;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
   const app = new Hono<AppContext>();
+
+  app.use('*', async (c, next) => {
+    if (c.env?.DB) {
+      let waitUntil: ((promise: Promise<unknown>) => void) | undefined;
+      try {
+        const execCtx = c.executionCtx;
+        if (execCtx && typeof execCtx.waitUntil === 'function') {
+          waitUntil = (promise) => execCtx.waitUntil(promise);
+        }
+      } catch {
+        // Environnement de test sans ExecutionContext Cloudflare Workers
+      }
+      registerDbAlertRuntime(c.env.DB, {
+        env: c.env,
+        transport: options.securityAlertTransport,
+        waitUntil,
+      });
+    }
+    await next();
+  });
 
   app.use('*', requestContextMiddleware);
   app.use('*', strictCorsMiddleware);
@@ -277,6 +303,12 @@ export function createApp(options: CreateAppOptions = {}) {
   );
 
   app.route('/v1/admin/security-logs', createAdminSecurityRoutes());
+  app.route(
+    '/v1/admin/security-alerts',
+    createAdminSecurityAlertsRoutes({
+      transport: options.securityAlertTransport,
+    }),
+  );
   app.route('/v1/admin/audit-logs', createAdminAuditLogsRoutes());
   app.route(
     '/v1/admin/users',

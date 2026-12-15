@@ -2,10 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { AdminApiError, type AdminInternalRole } from '../api/adminAuth';
 import type { AdminSecurityClient, SecurityLogsResponse } from '../api/adminSecurity';
+import {
+  HttpAdminSecurityAlertsClient,
+  type AdminSecurityAlertsClient,
+} from '../api/adminSecurityAlerts';
 import { GroupedList, GroupedRow, HigButton, HigTextField, StateView } from './HigComponents';
+import { SecurityAlertsConfigPanel } from './SecurityAlertsConfigPanel';
 
 interface SecurityLogsPanelProps {
   securityClient: AdminSecurityClient;
+  securityAlertsClient?: AdminSecurityAlertsClient;
   accessToken: string;
   internalRole: AdminInternalRole;
   onSessionExpired: (message: string) => void;
@@ -16,11 +22,16 @@ const PAGE_SIZE = 20;
 
 export function SecurityLogsPanel({
   securityClient,
+  securityAlertsClient,
   accessToken,
   internalRole,
   onSessionExpired,
   onRequireReauth,
 }: SecurityLogsPanelProps) {
+  const [activeTab, setActiveTab] = useState<'logs' | 'alerts'>('logs');
+  const [resolvedAlertsClient] = useState<AdminSecurityAlertsClient>(
+    () => securityAlertsClient ?? new HttpAdminSecurityAlertsClient(),
+  );
   const [eventType, setEventType] = useState('');
   const [userIdFilter, setUserIdFilter] = useState('');
   const [offset, setOffset] = useState(0);
@@ -110,6 +121,33 @@ export function SecurityLogsPanel({
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <HigButton
+          type="button"
+          variant={activeTab === 'logs' ? 'primary' : 'secondary'}
+          onClick={() => setActiveTab('logs')}
+        >
+          Journal de sécurité
+        </HigButton>
+        <HigButton
+          type="button"
+          variant={activeTab === 'alerts' ? 'primary' : 'secondary'}
+          onClick={() => setActiveTab('alerts')}
+        >
+          Alertes Telegram, WhatsApp & SOAR
+        </HigButton>
+      </div>
+
+      {activeTab === 'alerts' ? (
+        <SecurityAlertsConfigPanel
+          client={securityAlertsClient ?? resolvedAlertsClient}
+          accessToken={accessToken}
+          internalRole={internalRole}
+          onSessionExpired={onSessionExpired}
+          onRequireReauth={onRequireReauth}
+        />
+      ) : (
+        <>
       {data && (
         <GroupedList title="Activité de sécurité (24 dernières heures)">
           <GroupedRow label="Connexions réussies" value={data.summary24h.loginSuccess} />
@@ -251,6 +289,8 @@ export function SecurityLogsPanel({
               Suivant
             </HigButton>
           </div>
+        </>
+      )}
         </>
       )}
     </div>

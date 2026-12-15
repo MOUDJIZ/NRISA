@@ -94,6 +94,10 @@ import {
   type AdminSecurityClient,
 } from './api/adminSecurity';
 import {
+  HttpAdminSecurityAlertsClient,
+  type AdminSecurityAlertsClient,
+} from './api/adminSecurityAlerts';
+import {
   HttpAdminSettingsClient,
   type AdminSettingsClient,
 } from './api/adminSettings';
@@ -202,6 +206,7 @@ const ROLE_LABELS: Record<AdminInternalRole, string> = {
 interface AppProps {
   authClient?: AdminAuthClient;
   securityClient?: AdminSecurityClient;
+  securityAlertsClient?: AdminSecurityAlertsClient;
   auditLogsClient?: AdminAuditLogsClient;
   usersClient?: AdminUsersClient;
   roleRequestsClient?: AdminRoleRequestsClient;
@@ -227,6 +232,7 @@ interface AppProps {
 export function App({
   authClient: customAuthClient,
   securityClient: customSecurityClient,
+  securityAlertsClient: customSecurityAlertsClient,
   auditLogsClient: customAuditLogsClient,
   usersClient: customUsersClient,
   roleRequestsClient: customRoleRequestsClient,
@@ -255,6 +261,10 @@ export function App({
   const securityClient = useMemo(
     () => customSecurityClient ?? new HttpAdminSecurityClient(),
     [customSecurityClient],
+  );
+  const securityAlertsClient = useMemo(
+    () => customSecurityAlertsClient ?? new HttpAdminSecurityAlertsClient(),
+    [customSecurityAlertsClient],
   );
   const auditLogsClient = useMemo(
     () => customAuditLogsClient ?? new HttpAdminAuditLogsClient(),
@@ -625,6 +635,7 @@ export function App({
         {section === 'security' && (
           <SecurityLogsPanel
             securityClient={securityClient}
+            securityAlertsClient={securityAlertsClient}
             accessToken={session.accessToken}
             internalRole={session.user.internalRole}
             onSessionExpired={(msg) => void handleLogout(msg)}
