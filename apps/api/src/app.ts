@@ -70,6 +70,7 @@ export interface CreateAppOptions {
   turnstileVerifier?: TurnstileVerifier;
   appIntegrityVerifier?: AppIntegrityVerifier;
   paymentAggregator?: PaymentAggregator;
+  paymentFetch?: typeof fetch;
   securityAlertTransport?: SecurityAlertTransport;
 }
 
@@ -287,7 +288,10 @@ export function createApp(options: CreateAppOptions = {}) {
       smsProvider: options.smsProvider,
     }),
   );
-  app.route('/v1/webhooks/payments', createPaymentWebhooksRoutes());
+  app.route(
+    '/v1/webhooks/payments',
+    createPaymentWebhooksRoutes({ fetchImpl: options.paymentFetch }),
+  );
   app.route(
     '/v1/subscriptions',
     createSubscriptionsRoutes({
@@ -367,7 +371,10 @@ export function createApp(options: CreateAppOptions = {}) {
   );
   app.route('/v1/admin/reconciliation', createAdminReconciliationRoutes());
   app.route('/v1/admin/finance', createAdminFinanceRoutes());
-  app.route('/v1/admin/payment-providers', createAdminPaymentProvidersRoutes());
+  app.route(
+    '/v1/admin/payment-providers',
+    createAdminPaymentProvidersRoutes({ fetchImpl: options.paymentFetch }),
+  );
   app.route(
     '/v1/admin/otp-providers',
     createAdminOtpProvidersRoutes({

@@ -340,6 +340,7 @@ export const ROUTE_ACCESS_MANIFEST: readonly RoutePolicyEntry[] = [
   { method: 'DELETE', path: '/v1/reader/links/:linkId', policy: 'user_role_client' },
   { method: 'GET', path: '/v1/reader/documents/:id/content', policy: 'user_role_client' },
   { method: 'POST', path: '/v1/webhooks/payments', policy: 'public_or_visitor' },
+  { method: 'POST', path: '/v1/webhooks/payments/:provider', policy: 'public_or_visitor' },
   { method: 'GET', path: '/v1/seller/documents/config', policy: 'user_role_seller' },
   { method: 'GET', path: '/v1/seller/documents', policy: 'user_role_seller' },
   { method: 'GET', path: '/v1/seller/documents/:id', policy: 'user_role_seller' },

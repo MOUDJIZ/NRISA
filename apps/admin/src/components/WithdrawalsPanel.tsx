@@ -45,6 +45,7 @@ export function WithdrawalsPanel({
   const [data, setData] = useState<AdminWithdrawalsResponse | null>(null);
   const [rejectTarget, setRejectTarget] = useState<AdminWithdrawalItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [payoutRefs, setPayoutRefs] = useState<Record<string, string>>({});
 
   const canManageWithdrawals = internalRole === 'super_admin' || internalRole === 'finance';
 
@@ -87,7 +88,16 @@ export function WithdrawalsPanel({
       setError(null);
       setNotice(null);
       try {
-        await withdrawalsClient.approve(accessToken, item.id, { bypassDelay });
+        const manualRef = (payoutRefs[item.id] ?? '').trim();
+        await withdrawalsClient.approve(accessToken, item.id, {
+          bypassDelay,
+          ...(manualRef ? { payoutReference: manualRef } : {}),
+        });
+        setPayoutRefs((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
         setNotice(`Retrait de ${item.amount} ${item.currency} validé et versé.`);
         await loadWithdrawals();
       } catch (err) {
@@ -106,7 +116,7 @@ export function WithdrawalsPanel({
         setBusyId(null);
       }
     },
-    [accessToken, loadWithdrawals, onRequireReauth, onSessionExpired, withdrawalsClient],
+    [accessToken, loadWithdrawals, onRequireReauth, onSessionExpired, payoutRefs, withdrawalsClient],
   );
 
   const handleConfirmReject = useCallback(async () => {
@@ -305,25 +315,36 @@ export function WithdrawalsPanel({
               </div>
 
               {(item.status === 'pending' || item.status === 'approved') && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <HigButton
-                    type="button"
-                    disabled={busyId === item.id}
-                    onClick={() => void handleApprove(item, false)}
-                  >
-                    Valider le versement
-                  </HigButton>
-                  <HigButton
-                    type="button"
-                    variant="secondary"
-                    disabled={busyId === item.id}
-                    onClick={() => {
-                      setRejectTarget(item);
-                      setRejectReason('');
-                    }}
-                  >
-                    Refuser
-                  </HigButton>
+                <div style={{ display: 'grid', gap: 8, minWidth: 240 }}>
+                  <HigTextField
+                    id={`payout-ref-${item.id}`}
+                    label="Référence virement réel (optionnel)"
+                    placeholder="Ex. OM-BF-2026-88912 ou FedaPay"
+                    value={payoutRefs[item.id] ?? ''}
+                    onChange={(e) =>
+                      setPayoutRefs((prev) => ({ ...prev, [item.id]: e.target.value }))
+                    }
+                  />
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <HigButton
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => void handleApprove(item, false)}
+                    >
+                      Valider le versement
+                    </HigButton>
+                    <HigButton
+                      type="button"
+                      variant="secondary"
+                      disabled={busyId === item.id}
+                      onClick={() => {
+                        setRejectTarget(item);
+                        setRejectReason('');
+                      }}
+                    >
+                      Refuser
+                    </HigButton>
+                  </div>
                 </div>
               )}
             </div>

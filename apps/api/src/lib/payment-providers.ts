@@ -17,6 +17,11 @@ import { recordSecurityEvent } from './security-alerts';
 import { activateSubscriptionFromPaymentWebhook } from './subscriptions';
 import { decryptTotpSecret, encryptTotpSecret } from './totp';
 import { resolveDocsEncryptionKey } from '../middleware/auth';
+import {
+  initiateProviderCheckout,
+  probeProviderConnection,
+  type ProviderAdapterConfig,
+} from './payment-adapters';
 
 export type PaymentProviderCode =
   | 'sandbox'
@@ -565,9 +570,49 @@ export async function updateAdminPaymentProviderConfig(
   return formatConfigRow(saved);
 }
 
+export async function resolveActiveProviderAdapterConfig(
+  env: EnvBindings,
+): Promise<ProviderAdapterConfig | null> {
+  const row = await loadDefaultConfigRow(env.DB);
+  if (!row || !row.is_active || row.provider_code === 'sandbox') {
+    return null;
+  }
+
+  const encKey = resolveDocsEncryptionKey(env);
+  let apiSecret = '';
+  let webhookSecret = '';
+  if (row.api_secret_enc) {
+    try {
+      apiSecret = (await decryptTotpSecret(row.api_secret_enc, encKey)) ?? '';
+    } catch {
+      apiSecret = '';
+    }
+  }
+  if (row.webhook_secret_enc) {
+    try {
+      webhookSecret = (await decryptTotpSecret(row.webhook_secret_enc, encKey)) ?? '';
+    } catch {
+      webhookSecret = '';
+    }
+  }
+
+  return {
+    providerCode: row.provider_code,
+    displayName: row.display_name,
+    mode: row.mode,
+    baseUrl: row.base_url ?? '',
+    publicKey: row.public_key ?? '',
+    apiSecret,
+    webhookSecret: webhookSecret || env.PAYMENT_WEBHOOK_SECRET || '',
+    callbackUrl: row.callback_url ?? '',
+    requireManualPaymentApproval: row.require_manual_payment_approval === 1,
+  };
+}
+
 export async function testPaymentProviderConnection(
   env: EnvBindings,
   adminId: string,
+  options: { fetchImpl?: typeof fetch } = {},
 ): Promise<{ ok: boolean; status: 'ok' | 'error'; message: string; testedAt: string }> {
   const row = await loadDefaultConfigRow(env.DB);
   const testedAt = new Date().toISOString();
@@ -578,12 +623,20 @@ export async function testPaymentProviderConnection(
   if (row && row.provider_code !== 'sandbox') {
     const encKey = resolveDocsEncryptionKey(env);
     let decryptedSecret = '';
+    let decryptedWebhookSecret = '';
     if (row.api_secret_enc) {
       try {
         decryptedSecret = (await decryptTotpSecret(row.api_secret_enc, encKey)) ?? '';
       } catch {
         status = 'error';
         message = 'Impossible de déchiffrer la clé secrète API enregistrée.';
+      }
+    }
+    if (row.webhook_secret_enc) {
+      try {
+        decryptedWebhookSecret = (await decryptTotpSecret(row.webhook_secret_enc, encKey)) ?? '';
+      } catch {
+        decryptedWebhookSecret = '';
       }
     }
 
@@ -598,7 +651,30 @@ export async function testPaymentProviderConnection(
         status = 'error';
         message = 'Secret webhook manquant : configurez le secret pour vérifier les retours de paiement.';
       } else {
-        message = `Configuration ${row.display_name} (${row.mode}) valide : URL HTTPS, clé API chiffrée (${row.api_secret_hint ?? 'ok'}) et secret webhook prêts.`;
+        const shouldProbeNetwork =
+          Boolean(options.fetchImpl) ||
+          row.mode === 'live' ||
+          env.ENVIRONMENT !== 'test';
+        if (shouldProbeNetwork) {
+          const probe = await probeProviderConnection(
+            {
+              providerCode: row.provider_code,
+              displayName: row.display_name,
+              mode: row.mode,
+              baseUrl: row.base_url,
+              publicKey: row.public_key ?? '',
+              apiSecret: decryptedSecret,
+              webhookSecret: decryptedWebhookSecret,
+              callbackUrl: row.callback_url ?? '',
+              requireManualPaymentApproval: row.require_manual_payment_approval === 1,
+            },
+            options.fetchImpl ?? fetch,
+          );
+          status = probe.ok ? 'ok' : 'error';
+          message = probe.message;
+        } else {
+          message = `Configuration ${row.display_name} (${row.mode}) valide : URL HTTPS, clé API chiffrée (${row.api_secret_hint ?? 'ok'}) et secret webhook prêts.`;
+        }
       }
     }
   }
@@ -642,90 +718,35 @@ export async function resolveActiveWebhookSecret(env: EnvBindings): Promise<stri
 }
 
 /**
- * Adaptateur HTTP générique sécurisé pour les agrégateurs configurés depuis l'Admin.
+ * Adaptateur HTTP multi-agrégateurs sécurisé (FedaPay, PayDunya, LigdiCash, CinetPay, Paystack, Custom HTTP).
  */
 export class ConfiguredHttpPaymentAggregator implements PaymentAggregator {
   constructor(
-    private readonly config: {
-      providerCode: PaymentProviderCode;
-      displayName: string;
-      mode: PaymentProviderMode;
-      baseUrl: string;
-      publicKey: string;
-      apiSecret: string;
-      callbackUrl: string;
-      requireManualPaymentApproval: boolean;
+    private readonly config: ProviderAdapterConfig & {
+      environment?: string;
+      fetchImpl?: typeof fetch;
     },
   ) {}
 
   async initiateTopup(input: InitiateTopupRequest): Promise<InitiateTopupResponse> {
+    const hasRealSandboxApi =
+      this.config.providerCode === 'fedapay' || this.config.providerCode === 'paydunya';
+    const shouldCallExternalApi =
+      Boolean(this.config.apiSecret) &&
+      (this.config.mode === 'live' ||
+        Boolean(this.config.fetchImpl) ||
+        (hasRealSandboxApi && this.config.environment !== 'test'));
+
+    if (shouldCallExternalApi) {
+      return initiateProviderCheckout(this.config, input, this.config.fetchImpl ?? fetch);
+    }
+
     const providerReference = `${this.config.providerCode}_${input.method === 'mobile_money' ? 'mm' : 'card'}_${crypto
       .randomUUID()
       .replace(/-/g, '')
       .slice(0, 14)}`;
 
-    if (this.config.mode === 'live' && this.config.baseUrl && this.config.apiSecret) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12_000);
-      try {
-        const res = await fetch(`${this.config.baseUrl}/checkout`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.config.apiSecret}`,
-            ...(this.config.publicKey ? { 'X-Api-Key': this.config.publicKey } : {}),
-          },
-          body: JSON.stringify({
-            reference: providerReference,
-            transactionId: input.transactionId,
-            amount: input.totalCharged,
-            currency: input.currency,
-            country: input.countryCode,
-            paymentMethod: input.method,
-            customerPhone: input.customerPhone,
-            ...(this.config.callbackUrl ? { callbackUrl: this.config.callbackUrl } : {}),
-          }),
-          signal: controller.signal,
-        });
-        if (res.ok) {
-          const data = (await res.json().catch(() => null)) as {
-            checkoutUrl?: string;
-            payment_url?: string;
-            reference?: string;
-            instructions?: string;
-          } | null;
-          const externalUrl = data?.checkoutUrl || data?.payment_url;
-          if (externalUrl && /^https:\/\//i.test(externalUrl)) {
-            return {
-              providerName: this.config.providerCode,
-              providerReference: data?.reference || providerReference,
-              checkoutUrl: externalUrl,
-              instructions:
-                data?.instructions ||
-                (this.config.requireManualPaymentApproval
-                  ? `Paiement ${this.config.displayName} de ${input.totalCharged} ${input.currency} initié. Après votre règlement, l'équipe Finance validera manuellement le crédit.`
-                  : `Complétez le paiement ${this.config.displayName} de ${input.totalCharged} ${input.currency}.`),
-              expiresInSeconds: 1800,
-            };
-          }
-        }
-      } catch {
-        throw new AppError(
-          502,
-          'PAYMENT_PROVIDER_UNAVAILABLE',
-          `La passerelle ${this.config.displayName} est momentanément injoignable. Réessayez dans un instant.`,
-        );
-      } finally {
-        clearTimeout(timer);
-      }
-      throw new AppError(
-        502,
-        'PAYMENT_PROVIDER_ERROR',
-        `La passerelle ${this.config.displayName} n'a pas retourné d'URL de paiement valide.`,
-      );
-    }
-
-    // Mode test / sandbox du fournisseur sélectionné : aucun prélèvement réel, attente validation/webhook
+    // Mode test hors-ligne du fournisseur sélectionné : aucun prélèvement réel, attente validation/webhook
     const checkoutUrl = `${this.config.baseUrl || 'https://checkout.sandbox.nrisa.app'}/pay/${providerReference}`;
     const instructions = this.config.requireManualPaymentApproval
       ? `Paiement ${this.config.displayName} (${input.totalCharged} ${input.currency}) enregistré en attente de validation manuelle par la Finance NRISA. Aucun crédit automatique n'est effectué.`
@@ -744,31 +765,18 @@ export class ConfiguredHttpPaymentAggregator implements PaymentAggregator {
 export async function resolveActivePaymentAggregator(
   env: EnvBindings,
   injected?: PaymentAggregator,
+  options: { fetchImpl?: typeof fetch } = {},
 ): Promise<PaymentAggregator> {
   if (injected) return injected;
-  const row = await loadDefaultConfigRow(env.DB);
-  if (!row || !row.is_active || row.provider_code === 'sandbox') {
+  const adapterConfig = await resolveActiveProviderAdapterConfig(env);
+  if (!adapterConfig) {
     return new SandboxPaymentAggregator();
   }
 
-  let apiSecret = '';
-  if (row.api_secret_enc) {
-    try {
-      apiSecret = (await decryptTotpSecret(row.api_secret_enc, resolveDocsEncryptionKey(env))) ?? '';
-    } catch {
-      apiSecret = '';
-    }
-  }
-
   return new ConfiguredHttpPaymentAggregator({
-    providerCode: row.provider_code,
-    displayName: row.display_name,
-    mode: row.mode,
-    baseUrl: row.base_url ?? '',
-    publicKey: row.public_key ?? '',
-    apiSecret,
-    callbackUrl: row.callback_url ?? '',
-    requireManualPaymentApproval: row.require_manual_payment_approval === 1,
+    ...adapterConfig,
+    environment: env.ENVIRONMENT,
+    fetchImpl: options.fetchImpl,
   });
 }
 

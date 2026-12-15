@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { AppContext } from '../types/env';
 import { AppError } from '../lib/errors';
 import { Logger } from '../lib/logger';
@@ -8,7 +8,13 @@ import {
   confirmOrderFromPaymentWebhook,
 } from '../lib/orders';
 import { sha256Hex, verifyPaymentWebhookSignature } from '../lib/payment-aggregator';
-import { getManualMoneyPolicy, resolveActiveWebhookSecret } from '../lib/payment-providers';
+import { parseAndVerifyProviderWebhook } from '../lib/payment-adapters';
+import {
+  getManualMoneyPolicy,
+  resolveActiveProviderAdapterConfig,
+  resolveActiveWebhookSecret,
+  type PaymentProviderCode,
+} from '../lib/payment-providers';
 import { recordSecurityEvent } from '../lib/security-alerts';
 import { activateSubscriptionFromPaymentWebhook } from '../lib/subscriptions';
 
@@ -97,91 +103,50 @@ async function recordWebhookEventIdempotent(
   }
 }
 
-export function createPaymentWebhooksRoutes() {
+const SUPPORTED_WEBHOOK_PROVIDERS = new Set<PaymentProviderCode>([
+  'fedapay',
+  'paydunya',
+  'ligdicash',
+  'cinetpay',
+  'paystack',
+]);
+
+export interface PaymentWebhooksRoutesOptions {
+  fetchImpl?: typeof fetch;
+}
+
+export function createPaymentWebhooksRoutes(options: PaymentWebhooksRoutesOptions = {}) {
   const routes = new Hono<AppContext>();
 
-  routes.post('/', async (c) => {
-    const rawBody = await c.req.text();
-    if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_RAW_BYTES) {
-      throw new AppError(413, 'PAYLOAD_TOO_LARGE', 'Charge utile webhook trop volumineuse.');
-    }
-    const ipAddress = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null;
-    const userAgent = c.req.header('user-agent') || null;
-    const payloadHash = await sha256Hex(rawBody);
-    const logger = new Logger(
-      c.env.APP_NAME || 'NRISA',
-      c.env.ENVIRONMENT || 'development',
-      c.get('requestId'),
-      c.env.ALERT_WEBHOOK_URL,
-    );
-
-    const activeWebhookSecret = await resolveActiveWebhookSecret(c.env);
-    const verification = await verifyPaymentWebhookSignature({
-      rawBody,
-      signatureHeader: c.req.header('x-nrisa-signature'),
-      timestampHeader: c.req.header('x-nrisa-timestamp'),
-      secret: activeWebhookSecret,
-    });
-
-    if (!verification.valid) {
-      await recordSecurityEvent(c.env.DB, {
-        userId: null,
-        eventType: 'payment_webhook_invalid_signature',
-        ipAddress,
-        deviceInfo: userAgent,
-        details: {
-          reason: verification.reason,
-          payloadSha256: payloadHash,
-        },
-      });
-      throw new AppError(
-        401,
-        'INVALID_WEBHOOK_SIGNATURE',
-        'Signature du retour automatique de paiement invalide ou expirée.',
-      );
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawBody);
-    } catch {
-      throw new AppError(400, 'INVALID_JSON', 'Corps JSON de webhook invalide.');
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Charge utile de webhook invalide.');
-    }
-
-    const body = parsed as Record<string, unknown>;
-    const eventId = typeof body.eventId === 'string' ? body.eventId.trim() : '';
-    const eventType = typeof body.eventType === 'string' ? body.eventType.trim() : '';
-    const providerReference =
-      typeof body.providerReference === 'string' ? body.providerReference.trim() : '';
-    const providerName =
-      typeof body.providerName === 'string' && body.providerName.trim() !== ''
-        ? body.providerName.trim()
-        : 'nrisa_aggregator';
-    const amount = body.amount;
-    const currency = typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : '';
-    const failureReason =
-      typeof body.failureReason === 'string' && body.failureReason.trim() !== ''
-        ? body.failureReason.trim().slice(0, 300)
-        : null;
-
-    if (eventId.length < 4 || eventId.length > 128) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'eventId de webhook invalide.');
-    }
-    if (!VALID_WEBHOOK_EVENTS.has(eventType as WebhookEventType)) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Type d’événement webhook non supporté.');
-    }
-    if (providerReference.length < 4 || providerReference.length > 128) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'providerReference invalide.');
-    }
-    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Montant de webhook invalide.');
-    }
-    if (!/^[A-Z]{3}$/.test(currency)) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Devise de webhook invalide.');
-    }
+  async function processNormalizedWebhookEvent(
+    c: Context<AppContext>,
+    params: {
+      eventId: string;
+      eventType: WebhookEventType;
+      providerReference: string;
+      providerName: string;
+      amount: number;
+      currency: string;
+      failureReason: string | null;
+      payloadHash: string;
+      ipAddress: string | null;
+      userAgent: string | null;
+      logger: Logger;
+    },
+  ) {
+    const {
+      eventId,
+      eventType,
+      providerReference,
+      providerName,
+      amount,
+      currency,
+      failureReason,
+      payloadHash,
+      ipAddress,
+      userAgent,
+      logger,
+    } = params;
 
     // 1. Anti-rejeu strict sur provider_event_id + détection de charge utile falsifiée sur même eventId
     const existingEvent = await c.env.DB.prepare(
@@ -746,6 +711,181 @@ export function createPaymentWebhooksRoutes() {
       status: 'processed',
       transactionId: tx.id,
       transactionStatus: nextStatus,
+    });
+  }
+
+  routes.post('/', async (c) => {
+    const rawBody = await c.req.text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_RAW_BYTES) {
+      throw new AppError(413, 'PAYLOAD_TOO_LARGE', 'Charge utile webhook trop volumineuse.');
+    }
+    const ipAddress = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null;
+    const userAgent = c.req.header('user-agent') || null;
+    const payloadHash = await sha256Hex(rawBody);
+    const logger = new Logger(
+      c.env.APP_NAME || 'NRISA',
+      c.env.ENVIRONMENT || 'development',
+      c.get('requestId'),
+      c.env.ALERT_WEBHOOK_URL,
+    );
+
+    const activeWebhookSecret = await resolveActiveWebhookSecret(c.env);
+    const verification = await verifyPaymentWebhookSignature({
+      rawBody,
+      signatureHeader: c.req.header('x-nrisa-signature'),
+      timestampHeader: c.req.header('x-nrisa-timestamp'),
+      secret: activeWebhookSecret,
+    });
+
+    if (!verification.valid) {
+      await recordSecurityEvent(c.env.DB, {
+        userId: null,
+        eventType: 'payment_webhook_invalid_signature',
+        ipAddress,
+        deviceInfo: userAgent,
+        details: {
+          reason: verification.reason,
+          payloadSha256: payloadHash,
+        },
+      });
+      throw new AppError(
+        401,
+        'INVALID_WEBHOOK_SIGNATURE',
+        'Signature du retour automatique de paiement invalide ou expirée.',
+      );
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      throw new AppError(400, 'INVALID_JSON', 'Corps JSON de webhook invalide.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Charge utile de webhook invalide.');
+    }
+
+    const body = parsed as Record<string, unknown>;
+    const eventId = typeof body.eventId === 'string' ? body.eventId.trim() : '';
+    const eventType = typeof body.eventType === 'string' ? body.eventType.trim() : '';
+    const providerReference =
+      typeof body.providerReference === 'string' ? body.providerReference.trim() : '';
+    const providerName =
+      typeof body.providerName === 'string' && body.providerName.trim() !== ''
+        ? body.providerName.trim()
+        : 'nrisa_aggregator';
+    const amount = body.amount;
+    const currency = typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : '';
+    const failureReason =
+      typeof body.failureReason === 'string' && body.failureReason.trim() !== ''
+        ? body.failureReason.trim().slice(0, 300)
+        : null;
+
+    if (eventId.length < 4 || eventId.length > 128) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'eventId de webhook invalide.');
+    }
+    if (!VALID_WEBHOOK_EVENTS.has(eventType as WebhookEventType)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Type d’événement webhook non supporté.');
+    }
+    if (providerReference.length < 4 || providerReference.length > 128) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'providerReference invalide.');
+    }
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Montant de webhook invalide.');
+    }
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Devise de webhook invalide.');
+    }
+
+    return processNormalizedWebhookEvent(c, {
+      eventId,
+      eventType: eventType as WebhookEventType,
+      providerReference,
+      providerName,
+      amount,
+      currency,
+      failureReason,
+      payloadHash,
+      ipAddress,
+      userAgent,
+      logger,
+    });
+  });
+
+  /**
+   * Webhooks natifs sécurisés par agrégateur réel :
+   * POST /v1/webhooks/payments/fedapay | paydunya | ligdicash | cinetpay | paystack
+   * Applique la vérification cryptographique native + re-vérification serveur-à-serveur obligatoire.
+   */
+  routes.post('/:provider', async (c) => {
+    const rawProvider = c.req.param('provider').trim().toLowerCase() as PaymentProviderCode;
+    if (!SUPPORTED_WEBHOOK_PROVIDERS.has(rawProvider)) {
+      throw new AppError(404, 'PAYMENT_PROVIDER_UNKNOWN', 'Agrégateur webhook inconnu.');
+    }
+
+    const rawBody = await c.req.text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_RAW_BYTES) {
+      throw new AppError(413, 'PAYLOAD_TOO_LARGE', 'Charge utile webhook trop volumineuse.');
+    }
+    const ipAddress = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null;
+    const userAgent = c.req.header('user-agent') || null;
+    const payloadHash = await sha256Hex(rawBody);
+    const logger = new Logger(
+      c.env.APP_NAME || 'NRISA',
+      c.env.ENVIRONMENT || 'development',
+      c.get('requestId'),
+      c.env.ALERT_WEBHOOK_URL,
+    );
+
+    const activeConfig = await resolveActiveProviderAdapterConfig(c.env);
+    if (!activeConfig || activeConfig.providerCode !== rawProvider) {
+      throw new AppError(
+        503,
+        'PAYMENT_PROVIDER_NOT_ACTIVE',
+        `L'agrégateur ${rawProvider} n'est pas l'agrégateur actif configuré dans l'Admin.`,
+      );
+    }
+
+    const verified = await parseAndVerifyProviderWebhook({
+      provider: rawProvider,
+      rawBody,
+      contentType: c.req.header('content-type') ?? 'application/json',
+      headers: c.req.raw.headers,
+      config: activeConfig,
+      fetchImpl: options.fetchImpl,
+    });
+
+    if (!verified.valid || !verified.event) {
+      await recordSecurityEvent(c.env.DB, {
+        userId: null,
+        eventType: 'payment_webhook_invalid_signature',
+        ipAddress,
+        deviceInfo: userAgent,
+        details: {
+          provider: rawProvider,
+          reason: verified.reason ?? 'invalid_provider_webhook',
+          payloadSha256: payloadHash,
+        },
+      });
+      throw new AppError(
+        401,
+        'INVALID_WEBHOOK_SIGNATURE',
+        `Signature ou vérification serveur ${rawProvider} invalide.`,
+      );
+    }
+
+    return processNormalizedWebhookEvent(c, {
+      eventId: verified.event.eventId,
+      eventType: verified.event.eventType,
+      providerReference: verified.event.providerReference,
+      providerName: verified.event.providerName,
+      amount: verified.event.amount,
+      currency: verified.event.currency,
+      failureReason: verified.event.failureReason,
+      payloadHash,
+      ipAddress,
+      userAgent,
+      logger,
     });
   });
 

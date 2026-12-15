@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../components/nrisa_button.dart';
 import '../../components/nrisa_state_view.dart';
 import '../../components/nrisa_text_field.dart';
+import '../../core/payment_checkout_launcher.dart';
 import '../../theme/nrisa_theme.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
@@ -372,6 +373,23 @@ class _OrderCheckoutScreenState extends State<OrderCheckoutScreen> {
                   style: TextStyle(fontSize: 14, color: secondaryText, height: 1.4),
                 ),
                 const SizedBox(height: 14),
+                if (PaymentCheckoutLauncher.isSafeCheckoutUrl(result.payment?.checkoutUrl)) ...[
+                  NrisaButton(
+                    label: 'Ouvrir la page de paiement',
+                    onPressed: () async {
+                      final opened = await PaymentCheckoutLauncher.openCheckoutUrl(
+                        result.payment?.checkoutUrl,
+                      );
+                      if (!opened && mounted) {
+                        setState(() {
+                          _submitError =
+                              'Impossible d’ouvrir la page de paiement sécurisée.';
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 NrisaButton(
                   label: 'Vérifier le paiement',
                   isLoading: _isCheckingPayment,

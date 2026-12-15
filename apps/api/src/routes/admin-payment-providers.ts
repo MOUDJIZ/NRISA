@@ -17,7 +17,13 @@ import {
   requireRecentAdminReauth,
 } from '../middleware/auth';
 
-export function createAdminPaymentProvidersRoutes() {
+export interface AdminPaymentProvidersRoutesOptions {
+  fetchImpl?: typeof fetch;
+}
+
+export function createAdminPaymentProvidersRoutes(
+  options: AdminPaymentProvidersRoutesOptions = {},
+) {
   const routes = new Hono<AppContext>();
 
   routes.use('*', requireAdminAuth);
@@ -58,7 +64,9 @@ export function createAdminPaymentProvidersRoutes() {
     requireRecentAdminReauth(),
     async (c) => {
       const adminUser = c.get('adminUser')!;
-      const result = await testPaymentProviderConnection(c.env, adminUser.id);
+      const result = await testPaymentProviderConnection(c.env, adminUser.id, {
+        fetchImpl: options.fetchImpl,
+      });
       return c.json({ result });
     },
   );

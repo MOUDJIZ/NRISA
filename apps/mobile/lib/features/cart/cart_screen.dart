@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import '../../components/nrisa_button.dart';
 import '../../components/nrisa_state_view.dart';
 import '../../components/nrisa_text_field.dart';
+import '../../core/payment_checkout_launcher.dart';
 import '../../theme/nrisa_theme.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
@@ -696,6 +697,15 @@ class _CartScreenState extends State<CartScreen> {
                           order.instructions!,
                           style: TextStyle(fontSize: 13, color: secondaryText),
                         ),
+                      if (!order.paid && PaymentCheckoutLauncher.isSafeCheckoutUrl(order.checkoutUrl)) ...[
+                        const SizedBox(height: 8),
+                        NrisaButton(
+                          label: 'Ouvrir la page de paiement',
+                          onPressed: () {
+                            PaymentCheckoutLauncher.openCheckoutUrl(order.checkoutUrl);
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import '../../components/nrisa_button.dart';
 import '../../components/nrisa_state_view.dart';
 import '../../components/nrisa_text_field.dart';
+import '../../core/payment_checkout_launcher.dart';
 import '../../theme/nrisa_theme.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
@@ -574,6 +575,20 @@ class _SubscribePlanSheetState extends State<_SubscribePlanSheet> {
             Text(_error!, style: TextStyle(fontSize: 13, color: danger)),
           ],
           const SizedBox(height: 16),
+          if (PaymentCheckoutLauncher.isSafeCheckoutUrl(tx?.checkoutUrl)) ...[
+            NrisaButton(
+              label: 'Ouvrir la page de paiement',
+              onPressed: () async {
+                final opened = await PaymentCheckoutLauncher.openCheckoutUrl(tx?.checkoutUrl);
+                if (!opened && mounted) {
+                  setState(() {
+                    _error = 'Impossible d’ouvrir la page de paiement sécurisée.';
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
           NrisaButton(
             label: 'Vérifier l’activation',
             isLoading: _checking,
