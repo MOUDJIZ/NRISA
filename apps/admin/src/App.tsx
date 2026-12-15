@@ -37,6 +37,7 @@ import {
   type AdminAuthSession,
   type AdminInternalRole,
 } from './api/adminAuth';
+import { adminFetch } from './api/adminHttp';
 import {
   HttpAdminDeliveriesClient,
   type AdminDeliveriesClient,
@@ -466,7 +467,7 @@ export function App({
     let cancelled = false;
     setApiStatus('loading');
 
-    fetch(`${apiBase}/v1/meta`)
+    adminFetch(`${apiBase}/v1/meta`)
       .then((res) => {
         if (!res.ok) throw new Error('API unreachable');
         return res.json() as Promise<MetaResponse>;

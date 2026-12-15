@@ -49,12 +49,12 @@ ENVIRONMENT = "staging"
 DEFAULT_COUNTRY = "BF"
 DEFAULT_CURRENCY = "XOF"
 DEFAULT_LOCALE = "fr"
-CORS_ALLOWED_ORIGINS = "https://admin-staging.nrisa.app"
+CORS_ALLOWED_ORIGINS = "https://nrisa.pages.dev,https://admin-staging.nrisa.app"
 
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "nrisa-db-staging"
-database_id = "REPLACE_WITH_STAGING_D1_ID"
+database_id = "7b5525d2-9c31-4400-9c17-ec441a87c916"
 migrations_dir = "migrations"
 
 [[env.staging.r2_buckets]]
@@ -63,7 +63,7 @@ bucket_name = "nrisa-docs-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "SETTINGS_KV"
-id = "REPLACE_WITH_STAGING_KV_ID"
+id = "abff54fe99d14435bd31825dc49248e4"
 
 [[env.staging.durable_objects.bindings]]
 name = "DELIVERY_TRACKER"
