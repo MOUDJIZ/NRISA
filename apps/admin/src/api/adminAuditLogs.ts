@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError, type AdminInternalRole } from './adminAuth';
 
 export interface AuditLogItem {
@@ -68,7 +69,7 @@ export class HttpAdminAuditLogsClient implements AdminAuditLogsClient {
   ): Promise<Response> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await adminFetch(`${this.baseUrl}${path}`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${accessToken}` },
       });

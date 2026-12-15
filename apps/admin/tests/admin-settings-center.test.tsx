@@ -3,13 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import { AdminApiError, type AdminAuthClient, type AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminSettingRecord, AdminSettingsClient, SettingKey } from '../src/api/adminSettings';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-104-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -180,7 +181,7 @@ describe('Centre de Paramètres Admin Web (Étape 10.4)', () => {
 
   it('affiche les 11 domaines, enregistre les commissions avec overrides et gère le reset par défaut', async () => {
     const session = makeSession('super_admin');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const records = makeAllDefaultSettings();
     let updateAttempt = 0;
@@ -310,7 +311,7 @@ describe('Centre de Paramètres Admin Web (Étape 10.4)', () => {
 
   it('permet de parcourir chacun des 11 domaines de la section 9 sans erreur de rendu', async () => {
     const session = makeSession('super_admin');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const records = makeAllDefaultSettings();
     const settingsClient: AdminSettingsClient = {
@@ -349,7 +350,7 @@ describe('Centre de Paramètres Admin Web (Étape 10.4)', () => {
     for (const role of ['moderator', 'finance'] as const) {
       window.sessionStorage.clear();
       const session = makeSession(role);
-      window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+      window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
       const settingsClient: AdminSettingsClient = {
         listSettings: vi.fn(),

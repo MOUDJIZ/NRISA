@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export interface AdminStatsDailyPoint {
@@ -138,7 +139,7 @@ export class HttpAdminStatsClient implements AdminStatsClient {
     if (params.countryCode) qs.set('countryCode', params.countryCode);
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/stats/overview${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/stats/overview${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -157,7 +158,7 @@ export class HttpAdminStatsClient implements AdminStatsClient {
     if (params.days !== undefined) qs.set('days', String(params.days));
     if (params.countryCode) qs.set('countryCode', params.countryCode);
 
-    const res = await fetch(`${this.apiBase}/v1/admin/stats/export?${qs.toString()}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/stats/export?${qs.toString()}`, {
       method: 'GET',
       headers: {
         Accept: params.format === 'csv' ? 'text/csv' : 'application/json',

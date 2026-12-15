@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import {
   AdminApiError,
+  saveStoredAdminSession,
   type AdminAuthClient,
   type AdminAuthSession,
 } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminRoleRequestItem,
   AdminRoleRequestsClient,
@@ -55,7 +57,7 @@ describe('Admin Demandes Vendeur & Livreur UI (Étape 2.4)', () => {
 
   it('permet au modérateur de voir les pièces chiffrées, accepter et refuser avec motif', async () => {
     const session = makeSession('moderator');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
 
     const authClient: AdminAuthClient = {
       login: vi.fn(),
@@ -154,7 +156,7 @@ describe('Admin Demandes Vendeur & Livreur UI (Étape 2.4)', () => {
     await act(async () => {
       attBtn.click();
     });
-    expect(roleRequestsClient.fetchAttachmentBlob).toHaveBeenCalledWith('admin-jwt-mod', 'req_1', 'att_1');
+    expect(roleRequestsClient.fetchAttachmentBlob).toHaveBeenCalledWith(COOKIE_SESSION_TOKEN, 'req_1', 'att_1');
     expect(container.textContent).toContain('Pièce justificative : cnib.jpg');
 
     const closePreviewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -197,12 +199,12 @@ describe('Admin Demandes Vendeur & Livreur UI (Étape 2.4)', () => {
     });
 
     expect(rejectMock).toHaveBeenCalledTimes(2);
-    expect(rejectMock).toHaveBeenLastCalledWith('admin-jwt-mod', 'req_1', 'CNIB expirée');
+    expect(rejectMock).toHaveBeenLastCalledWith(COOKIE_SESSION_TOKEN, 'req_1', 'CNIB expirée');
   });
 
   it("bloque l'onglet Demandes pour le rôle finance", async () => {
     const session = makeSession('finance');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
 
     const authClient: AdminAuthClient = {
       login: vi.fn(),

@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminOrderStatus =
@@ -177,7 +178,7 @@ export class HttpAdminOrdersClient implements AdminOrdersClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/orders${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/orders${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -188,7 +189,7 @@ export class HttpAdminOrdersClient implements AdminOrdersClient {
   }
 
   async getDetail(accessToken: string, orderId: string): Promise<AdminOrderDetailResponse> {
-    const res = await fetch(`${this.apiBase}/v1/admin/orders/${encodeURIComponent(orderId)}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -199,7 +200,7 @@ export class HttpAdminOrdersClient implements AdminOrdersClient {
   }
 
   async cancel(accessToken: string, orderId: string, reason: string) {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/orders/${encodeURIComponent(orderId)}/cancel`,
       {
         method: 'POST',

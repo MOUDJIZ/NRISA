@@ -798,7 +798,7 @@ export function createAuthRoutes(options: AuthRoutesOptions = {}) {
     });
 
     if (
-      c.env.ENVIRONMENT === 'production' &&
+      (c.env.ENVIRONMENT === 'production' || c.env.ENVIRONMENT === 'staging') &&
       c.env.APP_INTEGRITY_ENFORCED === 'true' &&
       !outcome.verified
     ) {

@@ -54,7 +54,7 @@ describe('Admin Journal de sécurité UI (Étape 1.8)', () => {
 
   it('affiche le journal de sécurité pour le super-admin et gère la re-confirmation sur export', async () => {
     const session = makeSession('super_admin');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const authClient: AdminAuthClient = {
       login: vi.fn(),
@@ -167,7 +167,7 @@ describe('Admin Journal de sécurité UI (Étape 1.8)', () => {
 
   it("bloque l'affichage du journal pour un rôle modérateur", async () => {
     const session = makeSession('moderator');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const authClient: AdminAuthClient = {
       login: vi.fn(),

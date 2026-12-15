@@ -1,3 +1,5 @@
+import { adminFetch, COOKIE_SESSION_TOKEN, setAdminCsrfToken } from './adminHttp';
+
 export type AdminInternalRole = 'super_admin' | 'moderator' | 'finance';
 
 export interface AdminUser {
@@ -10,6 +12,7 @@ export interface AdminUser {
 
 export interface AdminAuthSession {
   accessToken: string;
+  csrfToken?: string;
   expiresIn: number;
   sessionExpiresAt: string;
   inactivityTimeoutSeconds: number;
@@ -68,15 +71,35 @@ export interface AdminAuthClient {
   logout(accessToken: string): Promise<void>;
 }
 
-const SESSION_STORAGE_KEY = 'nrisa_admin_session_v1';
+const SESSION_STORAGE_KEY = 'nrisa_admin_session_meta_v2';
+const LEGACY_SESSION_STORAGE_KEY = 'nrisa_admin_session_v1';
+
+interface StoredAdminSessionMetadata {
+  expiresIn: number;
+  sessionExpiresAt: string;
+  inactivityTimeoutSeconds: number;
+  lastReauthAt: string;
+  reauthMaxAgeSeconds: number;
+  user: AdminUser;
+}
 
 export function readStoredAdminSession(): AdminAuthSession | null {
   try {
+    // Nettoie l'ancienne clé v1 qui stockait le JWT en clair
+    window.sessionStorage.removeItem(LEGACY_SESSION_STORAGE_KEY);
     const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AdminAuthSession>;
-    if (!parsed.accessToken || !parsed.user?.id) return null;
-    return parsed as AdminAuthSession;
+    const parsed = JSON.parse(raw) as Partial<StoredAdminSessionMetadata>;
+    if (!parsed.user?.id || !parsed.sessionExpiresAt) return null;
+    return {
+      accessToken: COOKIE_SESSION_TOKEN,
+      expiresIn: parsed.expiresIn ?? 7200,
+      sessionExpiresAt: parsed.sessionExpiresAt,
+      inactivityTimeoutSeconds: parsed.inactivityTimeoutSeconds ?? 900,
+      lastReauthAt: parsed.lastReauthAt ?? new Date().toISOString(),
+      reauthMaxAgeSeconds: parsed.reauthMaxAgeSeconds ?? 300,
+      user: parsed.user,
+    };
   } catch {
     return null;
   }
@@ -84,15 +107,30 @@ export function readStoredAdminSession(): AdminAuthSession | null {
 
 export function saveStoredAdminSession(session: AdminAuthSession): void {
   try {
-    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    window.sessionStorage.removeItem(LEGACY_SESSION_STORAGE_KEY);
+    if (session.csrfToken) {
+      setAdminCsrfToken(session.csrfToken);
+    }
+    // Ne jamais stocker le JWT (accessToken) ni le jeton CSRF dans sessionStorage
+    const metadata: StoredAdminSessionMetadata = {
+      expiresIn: session.expiresIn,
+      sessionExpiresAt: session.sessionExpiresAt,
+      inactivityTimeoutSeconds: session.inactivityTimeoutSeconds,
+      lastReauthAt: session.lastReauthAt,
+      reauthMaxAgeSeconds: session.reauthMaxAgeSeconds,
+      user: session.user,
+    };
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(metadata));
   } catch {
     // Ignore storage quota issues
   }
 }
 
 export function clearStoredAdminSession(): void {
+  setAdminCsrfToken(null);
   try {
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    window.sessionStorage.removeItem(LEGACY_SESSION_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -111,11 +149,13 @@ export class HttpAdminAuthClient implements AdminAuthClient {
   ): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await adminFetch(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-          ...(options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {}),
+          ...(options.accessToken && options.accessToken !== COOKIE_SESSION_TOKEN
+            ? { Authorization: `Bearer ${options.accessToken}` }
+            : {}),
         },
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
@@ -154,16 +194,24 @@ export class HttpAdminAuthClient implements AdminAuthClient {
     });
   }
 
-  enrollMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
-    return this.requestJson<AdminAuthSession>('POST', '/v1/admin/auth/mfa/enroll', {
+  async enrollMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
+    const session = await this.requestJson<AdminAuthSession>('POST', '/v1/admin/auth/mfa/enroll', {
       body: params,
     });
+    if (session.csrfToken) {
+      setAdminCsrfToken(session.csrfToken);
+    }
+    return { ...session, accessToken: COOKIE_SESSION_TOKEN };
   }
 
-  verifyMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
-    return this.requestJson<AdminAuthSession>('POST', '/v1/admin/auth/mfa/verify', {
+  async verifyMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
+    const session = await this.requestJson<AdminAuthSession>('POST', '/v1/admin/auth/mfa/verify', {
       body: params,
     });
+    if (session.csrfToken) {
+      setAdminCsrfToken(session.csrfToken);
+    }
+    return { ...session, accessToken: COOKIE_SESSION_TOKEN };
   }
 
   me(accessToken: string): Promise<AdminMeResponse> {

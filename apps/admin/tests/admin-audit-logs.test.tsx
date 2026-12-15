@@ -7,13 +7,14 @@ import {
   type AdminAuthClient,
   type AdminAuthSession,
 } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminAuditLogsClient, AuditLogsResponse } from '../src/api/adminAuditLogs';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: 'admin-jwt-audit',
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -79,7 +80,7 @@ describe('Admin Journal des actions admin UI (Étape 2.5)', () => {
 
   it("affiche le journal d'audit pour super_admin, filtre et gère la re-confirmation sur export CSV", async () => {
     const session = makeSession('super_admin');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const auditLogsResponse: AuditLogsResponse = {
       logs: [
@@ -159,7 +160,7 @@ describe('Admin Journal des actions admin UI (Étape 2.5)', () => {
     });
 
     expect(listMock).toHaveBeenLastCalledWith(
-      'admin-jwt-audit',
+      COOKIE_SESSION_TOKEN,
       expect.objectContaining({ action: 'role_request_approved', limit: 20, offset: 0 }),
     );
 
@@ -193,7 +194,7 @@ describe('Admin Journal des actions admin UI (Étape 2.5)', () => {
   it("refuse l'affichage du journal admin aux rôles modérateur et finance", async () => {
     for (const role of ['moderator', 'finance'] as const) {
       const session = makeSession(role);
-      window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+      window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
       const auditLogsClient: AdminAuditLogsClient = {
         listLogs: vi.fn(),

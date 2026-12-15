@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type RoleRequestStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
@@ -71,7 +72,7 @@ export class HttpAdminRoleRequestsClient implements AdminRoleRequestsClient {
   ): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await adminFetch(`${this.baseUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -125,7 +126,7 @@ export class HttpAdminRoleRequestsClient implements AdminRoleRequestsClient {
   ): Promise<Blob> {
     let response: Response;
     try {
-      response = await fetch(
+      response = await adminFetch(
         `${this.baseUrl}/v1/admin/role-requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}`,
         {
           method: 'GET',
@@ -133,7 +134,7 @@ export class HttpAdminRoleRequestsClient implements AdminRoleRequestsClient {
         },
       );
     } catch {
-      throw new AdminApiError('NETWORK_ERROR', 'Impossible de charger la pièce justificative.');
+      throw new AdminApiError('NETWORK_ERROR', 'Impossible de charger la piÃ¨ce justificative.');
     }
 
     if (!response.ok) {
@@ -142,7 +143,7 @@ export class HttpAdminRoleRequestsClient implements AdminRoleRequestsClient {
       } | null;
       throw new AdminApiError(
         errData?.error?.code ?? 'ATTACHMENT_ERROR',
-        errData?.error?.message ?? 'Impossible de déchiffrer la pièce.',
+        errData?.error?.message ?? 'Impossible de dÃ©chiffrer la piÃ¨ce.',
         response.status,
       );
     }

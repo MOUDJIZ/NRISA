@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError, type AdminInternalRole } from './adminAuth';
 
 export interface AdminPermissionDescriptor {
@@ -98,7 +99,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
         : undefined;
     throw new AdminApiError(
       errObj?.code || 'ADMIN_TEAM_ERROR',
-      errObj?.message || 'Erreur lors de la gestion de l’équipe admin.',
+      errObj?.message || 'Erreur lors de la gestion de lâ€™Ã©quipe admin.',
       res.status,
     );
   }
@@ -109,7 +110,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
   constructor(private readonly apiBase: string = DEFAULT_API_BASE) {}
 
   async getPermissionsMatrix(accessToken: string): Promise<AdminPermissionsMatrixResponse> {
-    const res = await fetch(`${this.apiBase}/v1/admin/team/permissions-matrix`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/team/permissions-matrix`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -127,7 +128,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
     if (params.internalRole) qs.set('internalRole', params.internalRole);
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/team${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/team${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -141,7 +142,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
     accessToken: string,
     payload: CreateAdminMemberPayload,
   ): Promise<{ member: AdminTeamMemberItem }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/team`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/team`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -158,7 +159,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
     memberId: string,
     internalRole: AdminInternalRole,
   ): Promise<{ member: AdminTeamMemberItem }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/team/${encodeURIComponent(memberId)}/role`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/team/${encodeURIComponent(memberId)}/role`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -175,7 +176,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
     memberId: string,
     override: { grant: string[]; revoke: string[] },
   ): Promise<{ member: AdminTeamMemberItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/team/${encodeURIComponent(memberId)}/permissions`,
       {
         method: 'PUT',
@@ -195,7 +196,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
     memberId: string,
     payload: { status: 'active' | 'suspended'; reason?: string },
   ): Promise<{ member: AdminTeamMemberItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/team/${encodeURIComponent(memberId)}/status`,
       {
         method: 'POST',
@@ -211,7 +212,7 @@ export class HttpAdminTeamClient implements AdminTeamClient {
   }
 
   async resetMfa(accessToken: string, memberId: string): Promise<{ member: AdminTeamMemberItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/team/${encodeURIComponent(memberId)}/reset-mfa`,
       {
         method: 'POST',

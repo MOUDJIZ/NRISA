@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import { type AdminAuthClient, type AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminWithdrawalItem,
   AdminWithdrawalsClient,
@@ -13,7 +14,7 @@ import type {
 
 function makeSession(internalRole: 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: 'admin-jwt-withdrawals-56',
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -88,7 +89,7 @@ describe('Panneau Admin — Retraits Finance (Étape 5.6)', () => {
 
   it('refuse l’accès aux retraits au rôle modérateur', async () => {
     const session = makeSession('moderator');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const withdrawalsClient: AdminWithdrawalsClient = {
       list: vi.fn(),
@@ -115,7 +116,7 @@ describe('Panneau Admin — Retraits Finance (Étape 5.6)', () => {
 
   it('permet au rôle Finance de valider un retrait et d’en refuser un autre avec motif', async () => {
     const session = makeSession('finance');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const item: AdminWithdrawalItem = {
       id: 'wdr_fin_1',

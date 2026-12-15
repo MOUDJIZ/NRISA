@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminUserStatus = 'active' | 'suspended' | 'deleted';
@@ -120,7 +121,7 @@ export class HttpAdminUsersClient implements AdminUsersClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/users${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/users${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -131,7 +132,7 @@ export class HttpAdminUsersClient implements AdminUsersClient {
   }
 
   async getDetail(accessToken: string, userId: string): Promise<AdminUserDetailResponse> {
-    const res = await fetch(`${this.apiBase}/v1/admin/users/${encodeURIComponent(userId)}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/users/${encodeURIComponent(userId)}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -146,7 +147,7 @@ export class HttpAdminUsersClient implements AdminUsersClient {
     userId: string,
     reason: string,
   ): Promise<{ user: AdminUserItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/users/${encodeURIComponent(userId)}/suspend`,
       {
         method: 'POST',
@@ -166,7 +167,7 @@ export class HttpAdminUsersClient implements AdminUsersClient {
     userId: string,
     reason?: string,
   ): Promise<{ user: AdminUserItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/users/${encodeURIComponent(userId)}/reactivate`,
       {
         method: 'POST',
@@ -187,7 +188,7 @@ export class HttpAdminUsersClient implements AdminUsersClient {
     roles: string[],
     reason?: string,
   ): Promise<{ user: AdminUserItem }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/users/${encodeURIComponent(userId)}/roles`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/users/${encodeURIComponent(userId)}/roles`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

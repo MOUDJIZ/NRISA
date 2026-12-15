@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminWithdrawalStatus =
@@ -101,7 +102,7 @@ export class HttpAdminWithdrawalsClient implements AdminWithdrawalsClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/withdrawals${query ? `?${query}` : ''}`,
       {
         method: 'GET',
@@ -119,7 +120,7 @@ export class HttpAdminWithdrawalsClient implements AdminWithdrawalsClient {
     withdrawalId: string,
     options: { payoutReference?: string; bypassDelay?: boolean } = {},
   ): Promise<{ withdrawal: AdminWithdrawalItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/withdrawals/${encodeURIComponent(withdrawalId)}/approve`,
       {
         method: 'POST',
@@ -139,7 +140,7 @@ export class HttpAdminWithdrawalsClient implements AdminWithdrawalsClient {
     withdrawalId: string,
     reason: string,
   ): Promise<{ withdrawal: AdminWithdrawalItem; balanceAfter: number }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/withdrawals/${encodeURIComponent(withdrawalId)}/reject`,
       {
         method: 'POST',

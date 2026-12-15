@@ -2,13 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
-import type {
-  AdminAuthClient,
-  AdminAuthSession,
-  AdminLoginChallenge,
-  AdminMeResponse,
-  AdminReauthResponse,
+import {
+  saveStoredAdminSession,
+  type AdminAuthClient,
+  type AdminAuthSession,
+  type AdminLoginChallenge,
+  type AdminMeResponse,
+  type AdminReauthResponse,
 } from '../src/api/adminAuth';
+import { adminFetch, COOKIE_SESSION_TOKEN, setAdminCsrfToken } from '../src/api/adminHttp';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -159,6 +161,12 @@ describe('Admin Auth Web 2FA & Sessions courtes (Étape 1.7)', () => {
     expect(container.textContent).toContain('Super-admin');
     expect(container.textContent).toContain('Active (TOTP)');
 
+    // Vérifie qu'aucun JWT sensible n'est jamais stocké dans sessionStorage
+    const storedMetaRaw = window.sessionStorage.getItem('nrisa_admin_session_meta_v2') ?? '';
+    expect(storedMetaRaw).not.toContain('admin-jwt-token');
+    expect(storedMetaRaw).not.toContain('accessToken');
+    expect(window.sessionStorage.getItem('nrisa_admin_session_v1')).toBeNull();
+
     // Re-confirmation action sensible via modale
     const buttons = Array.from(container.querySelectorAll('button'));
     const reauthBtn = buttons.find((b) => b.textContent?.includes('Confirmer mon identité'))!;
@@ -189,6 +197,30 @@ describe('Admin Auth Web 2FA & Sessions courtes (Étape 1.7)', () => {
     expect(client.logoutMock).toHaveBeenCalledWith('admin-jwt-token');
     expect(container.textContent).toContain('Connexion administrateur');
     expect(window.sessionStorage.getItem('nrisa_admin_session_v1')).toBeNull();
+    expect(window.sessionStorage.getItem('nrisa_admin_session_meta_v2')).toBeNull();
+  });
+
+  it('envoie credentials include + X-CSRF-Token sans fuite de Bearer factice via adminFetch', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    setAdminCsrfToken('deadbeef01020304');
+
+    await adminFetch('https://api.nrisa.app/v1/admin/auth/reauth', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${COOKIE_SESSION_TOKEN}`,
+      },
+      body: JSON.stringify({ totpCode: '123456' }),
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.credentials).toBe('include');
+    const headers = new Headers(init.headers);
+    expect(headers.get('Authorization')).toBeNull();
+    expect(headers.get('X-CSRF-Token')).toBe('deadbeef01020304');
+    setAdminCsrfToken(null);
   });
 
   it("déconnecte automatiquement l'administrateur après le délai d'inactivité", async () => {
@@ -209,7 +241,8 @@ describe('Admin Auth Web 2FA & Sessions courtes (Étape 1.7)', () => {
         totpEnabled: true,
       },
     };
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
+    expect(window.sessionStorage.getItem('nrisa_admin_session_meta_v2')).not.toContain('admin-short-token');
     client.meMock.mockResolvedValue({
       user: session.user,
       session: {

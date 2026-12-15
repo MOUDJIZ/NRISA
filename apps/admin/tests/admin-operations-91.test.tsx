@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import type { AdminAuthClient, AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminDeliveriesClient } from '../src/api/adminDeliveries';
 import type { AdminOrdersClient } from '../src/api/adminOrders';
 import type { AdminPlansClient } from '../src/api/adminPlans';
@@ -13,7 +14,7 @@ import type { AdminUsersClient } from '../src/api/adminUsers';
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-91-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -94,7 +95,7 @@ describe('Panneau Admin Complet — Étape 9.1 (Utilisateurs, Commandes, Carte L
 
   it('permet au Super-admin de consulter et suspendre un utilisateur, et bloque Finance', async () => {
     const finSession = makeSession('finance');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(finSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(finSession));
 
     const usersClient: AdminUsersClient = {
       list: vi.fn().mockResolvedValue({
@@ -149,7 +150,7 @@ describe('Panneau Admin Complet — Étape 9.1 (Utilisateurs, Commandes, Carte L
 
     // Bascule en Super-admin
     const superSession = makeSession('super_admin');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(superSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(superSession));
 
     await act(async () => {
       root.unmount();
@@ -195,7 +196,7 @@ describe('Panneau Admin Complet — Étape 9.1 (Utilisateurs, Commandes, Carte L
 
   it('affiche les commandes, la carte des livraisons en direct et les abonnés', async () => {
     const superSession = makeSession('super_admin');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(superSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(superSession));
 
     const ordersClient: AdminOrdersClient = {
       list: vi.fn().mockResolvedValue({

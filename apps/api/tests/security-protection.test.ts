@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Miniflare } from 'miniflare';
 import { resolve } from 'node:path';
 import { createApp } from '../src/app';
+import { clearIntegrityVerifierCaches } from '../src/lib/app-integrity';
 import { hashPassword } from '../src/lib/crypto';
 import { computeAccountLockUntil } from '../src/lib/rate-limit';
 import { CloudflareTurnstileVerifier, type TurnstileVerifier } from '../src/lib/turnstile';
@@ -17,6 +18,70 @@ class FakeTurnstileVerifier implements TurnstileVerifier {
     }
     return { success: false, errorCodes: ['invalid-input-response'] };
   }
+}
+
+function cborEncodeUint(major: number, n: number): Uint8Array {
+  const prefix = major << 5;
+  if (n < 24) return new Uint8Array([prefix | n]);
+  if (n < 256) return new Uint8Array([prefix | 24, n]);
+  return new Uint8Array([prefix | 25, (n >> 8) & 0xff, n & 0xff]);
+}
+
+function cborConcat(parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, p) => sum + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
+function cborText(str: string): Uint8Array {
+  const bytes = new TextEncoder().encode(str);
+  return cborConcat([cborEncodeUint(3, bytes.length), bytes]);
+}
+
+function cborBytes(bytes: Uint8Array): Uint8Array {
+  return cborConcat([cborEncodeUint(2, bytes.length), bytes]);
+}
+
+async function buildMockAppleAppAttestToken(appId: string, prodAaguid = true): Promise<string> {
+  const rpIdHash = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(appId)),
+  );
+  const authData = new Uint8Array(55);
+  authData.set(rpIdHash, 0);
+  authData[32] = 0x41; // UP + AT flags
+  const aaguid = prodAaguid
+    ? new Uint8Array([
+        0x61, 0x70, 0x70, 0x61, 0x74, 0x74, 0x65, 0x73, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
+      ])
+    : new Uint8Array([
+        0x61, 0x70, 0x70, 0x61, 0x74, 0x74, 0x65, 0x73, 0x74, 0x64, 0x65, 0x76, 0x65, 0x6c, 0x6f,
+        0x70,
+      ]);
+  authData.set(aaguid, 37);
+
+  const fakeDerCert = new Uint8Array(80);
+  fakeDerCert[0] = 0x30; // ASN.1 SEQUENCE
+  fakeDerCert[1] = 0x4e;
+
+  // Map { fmt: "apple-appattest", attStmt: { x5c: [fakeDerCert] }, authData }
+  const x5cArray = cborConcat([cborEncodeUint(4, 1), cborBytes(fakeDerCert)]);
+  const attStmtMap = cborConcat([cborEncodeUint(5, 1), cborText('x5c'), x5cArray]);
+  const rootMap = cborConcat([
+    cborEncodeUint(5, 3),
+    cborText('fmt'),
+    cborText('apple-appattest'),
+    cborText('attStmt'),
+    attStmtMap,
+    cborText('authData'),
+    cborBytes(authData),
+  ]);
+  return Buffer.from(rootMap).toString('base64');
 }
 
 describe('API Protection contre les attaques — Étape 1.5', () => {
@@ -358,7 +423,7 @@ describe('API Protection contre les attaques — Étape 1.5', () => {
       .first<{ event_type: string; device_info: string }>();
     expect(logRow?.device_info).toBe('android:dev-rooted-01');
 
-    // En production avec APP_INTEGRITY_ENFORCED=true, une attestation manquante est rejetée (403)
+    // En production avec APP_INTEGRITY_ENFORCED=true, une attestation manquante ou factice est rejetée (403)
     const enforcedReject = await app.request(
       '/v1/auth/device-integrity',
       {
@@ -371,11 +436,16 @@ describe('API Protection contre les attaques — Étape 1.5', () => {
           compromisedDetected: false,
         }),
       },
-      createEnv({ ENVIRONMENT: 'production', APP_INTEGRITY_ENFORCED: 'true' }),
+      createEnv({
+        ENVIRONMENT: 'production',
+        APP_INTEGRITY_ENFORCED: 'true',
+        APPLE_APP_ATTEST_APP_ID: 'TEAM123.app.nrisa.mobile',
+      }),
     );
     expect(enforcedReject.status).toBe(403);
 
-    const enforcedPass = await app.request(
+    // Une chaîne factice non CBOR est désormais rejetée (403)
+    const fakeTokenReject = await app.request(
       '/v1/auth/device-integrity',
       {
         method: 'POST',
@@ -388,10 +458,126 @@ describe('API Protection contre les attaques — Étape 1.5', () => {
           compromisedDetected: false,
         }),
       },
-      createEnv({ ENVIRONMENT: 'production', APP_INTEGRITY_ENFORCED: 'true' }),
+      createEnv({
+        ENVIRONMENT: 'production',
+        APP_INTEGRITY_ENFORCED: 'true',
+        APPLE_APP_ATTEST_APP_ID: 'TEAM123.app.nrisa.mobile',
+      }),
+    );
+    expect(fakeTokenReject.status).toBe(403);
+
+    // Un AAGUID dev est rejeté en production (403)
+    const devAaguidToken = await buildMockAppleAppAttestToken('TEAM123.app.nrisa.mobile', false);
+    const devAaguidReject = await app.request(
+      '/v1/auth/device-integrity',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: 'ios',
+          provider: 'app_attest',
+          deviceId: 'dev-ios-02',
+          attestationToken: devAaguidToken,
+          compromisedDetected: false,
+        }),
+      },
+      createEnv({
+        ENVIRONMENT: 'production',
+        APP_INTEGRITY_ENFORCED: 'true',
+        APPLE_APP_ATTEST_APP_ID: 'TEAM123.app.nrisa.mobile',
+      }),
+    );
+    expect(devAaguidReject.status).toBe(403);
+
+    // Une attestation CBOR Apple App Attest conforme au rpIdHash + AAGUID prod passe (200)
+    const validCborToken = await buildMockAppleAppAttestToken('TEAM123.app.nrisa.mobile', true);
+    const enforcedPass = await app.request(
+      '/v1/auth/device-integrity',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: 'ios',
+          provider: 'app_attest',
+          deviceId: 'dev-ios-02',
+          attestationToken: validCborToken,
+          compromisedDetected: false,
+        }),
+      },
+      createEnv({
+        ENVIRONMENT: 'production',
+        APP_INTEGRITY_ENFORCED: 'true',
+        APPLE_APP_ATTEST_APP_ID: 'TEAM123.app.nrisa.mobile',
+      }),
     );
     expect(enforcedPass.status).toBe(200);
     expect(((await enforcedPass.json()) as { verified: boolean }).verified).toBe(true);
+
+    // Vérification Google Play Integrity via OAuth2 RS256 + decodeIntegrityToken
+    clearIntegrityVerifierCaches();
+    const rsaKeyPair = (await crypto.subtle.generateKey(
+      {
+        name: 'RSASSA-PKCS1-v1_5',
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: 'SHA-256',
+      },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    const pkcs8Buf = (await crypto.subtle.exportKey('pkcs8', rsaKeyPair.privateKey)) as ArrayBuffer;
+    const pkcs8Pem = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(new Uint8Array(pkcs8Buf)).toString('base64')}\n-----END PRIVATE KEY-----`;
+    const serviceAccountJson = JSON.stringify({
+      client_email: 'integrity-verifier@nrisa.iam.gserviceaccount.com',
+      private_key: pkcs8Pem,
+    });
+
+    const playFetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'ya29.mock-token', expires_in: 3600 }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            tokenPayloadExternal: {
+              requestDetails: {
+                requestPackageName: 'app.nrisa.nrisa_mobile',
+                timestampMillis: String(Date.now()),
+              },
+              appIntegrity: { appRecognitionVerdict: 'PLAY_RECOGNIZED' },
+              deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const playIntegrityPass = await app.request(
+      '/v1/auth/device-integrity',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: 'android',
+          provider: 'play_integrity',
+          deviceId: 'dev-android-03',
+          attestationToken: 'eyJhbGciOiJSUzI1NiJ9.real-play-integrity-token-payload.signature',
+          compromisedDetected: false,
+        }),
+      },
+      createEnv({
+        ENVIRONMENT: 'production',
+        APP_INTEGRITY_ENFORCED: 'true',
+        GOOGLE_PLAY_INTEGRITY_PACKAGE_NAME: 'app.nrisa.nrisa_mobile',
+        GOOGLE_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+      }),
+    );
+    expect(playIntegrityPass.status).toBe(200);
+    expect(((await playIntegrityPass.json()) as { verified: boolean }).verified).toBe(true);
+    playFetchSpy.mockRestore();
   });
 
   it('limite les essais sur /v1/auth/verify-phone par IP et appareil', async () => {

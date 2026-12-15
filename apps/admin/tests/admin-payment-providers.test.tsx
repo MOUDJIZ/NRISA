@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import type { AdminAuthClient, AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminPaymentProvidersClient,
   PaymentProviderConfigView,
@@ -13,7 +14,7 @@ import type {
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-ba-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -98,7 +99,7 @@ describe('Panneau Admin API Paiements & Validation Manuelle (Bloc A)', () => {
 
   it('permet au Super-admin de configurer LigdiCash, tester la connexion et valider un paiement manuel', async () => {
     const session = makeSession('super_admin');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     let currentConfig: PaymentProviderConfigView = {
       configured: false,
@@ -278,7 +279,7 @@ describe('Panneau Admin API Paiements & Validation Manuelle (Bloc A)', () => {
 
   it('restreint l’accès pour un modérateur (RBAC)', async () => {
     const session = makeSession('moderator');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     root = createRoot(container);
     await act(async () => {

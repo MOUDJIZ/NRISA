@@ -1,10 +1,19 @@
 # Copier vers .dev.vars pour le développement local (ne jamais commiter .dev.vars)
 JWT_ACCESS_SECRET=dev-only-change-me-access-secret-minimum-32-chars
 JWT_REFRESH_SECRET=dev-only-change-me-refresh-secret-minimum-32-chars
+ADMIN_TOTP_SECRET=dev-only-change-me-totp-encryption-key-32-chars
+DOCS_ENCRYPTION_SECRET=dev-only-change-me-docs-encryption-key-32-chars
+READER_LINK_SECRET=dev-only-change-me-reader-link-secret-32-chars
 OTP_PEPPER=dev-only-change-me-otp-pepper
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 APP_INTEGRITY_ENFORCED=false
+GOOGLE_PLAY_INTEGRITY_PACKAGE_NAME=app.nrisa.nrisa_mobile
+GOOGLE_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON=
+APPLE_APP_ATTEST_APP_ID=TEAMID.app.nrisa.nrisa-mobile
 CLOUDFLARE_ORIGIN_SECRET=
+CLOUDFLARE_ACCESS_REQUIRED=false
+CLOUDFLARE_ACCESS_TEAM_DOMAIN=votre-equipe.cloudflareaccess.com
+CLOUDFLARE_ACCESS_AUD=votre_audience_cloudflare_access_ici
 PAYMENT_WEBHOOK_SECRET=dev-only-payment-webhook-secret
 SMS_PROVIDER_API_KEY=dev-only-sms-mock-key
 ALERT_WEBHOOK_URL=

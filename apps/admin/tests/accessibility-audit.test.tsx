@@ -172,7 +172,7 @@ describe("Étape 11.4 — Audit d'accessibilité Web Admin (WCAG 2.1 AA)", () =>
 
   it('2. Vérifie les landmarks ARIA, lien d’évitement, titres et libellés sur le tableau de bord connecté', async () => {
     const session = makeSession();
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     root = createRoot(container);
     await act(async () => {

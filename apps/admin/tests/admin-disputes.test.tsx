@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import type { AdminAuthClient, AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminDisputesClient } from '../src/api/adminDisputes';
 import type { AdminReportsClient } from '../src/api/adminReports';
 
@@ -10,7 +11,7 @@ import type { AdminReportsClient } from '../src/api/adminReports';
 
 function makeSession(internalRole: 'moderator' | 'super_admin'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-93-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -91,7 +92,7 @@ describe('Panneau Admin Litiges — Historique et Décisions UI (Étape 9.3)', (
 
   it('affiche les litiges commandes/livraisons, ouvre l’historique + chat et enregistre une décision d’arbitrage', async () => {
     const session = makeSession('moderator');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const reportsClient: AdminReportsClient = {
       list: vi.fn().mockResolvedValue({

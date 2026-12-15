@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Miniflare } from 'miniflare';
 import { resolve } from 'node:path';
 import { createApp } from '../src/app';
+import { clearCloudflareAccessJwksCache } from '../src/lib/cloudflare-access';
 import { hashPassword } from '../src/lib/crypto';
 import {
   computeTotpCode,
@@ -13,6 +14,42 @@ import {
 import { requireAdminAuth, requireRecentAdminReauth } from '../src/middleware/auth';
 import type { EnvBindings } from '../src/types/env';
 import { applyAllMigrations } from './helpers/d1';
+
+function b64Url(input: string | Uint8Array): string {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf-8') : Buffer.from(input);
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function createSignedCloudflareAccessJwt(params: {
+  privateKey: CryptoKey;
+  kid: string;
+  teamDomain: string;
+  aud: string;
+  email: string;
+  expOffsetSeconds?: number;
+}): Promise<string> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = b64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: params.kid }));
+  const payload = b64Url(
+    JSON.stringify({
+      aud: [params.aud],
+      iss: `https://${params.teamDomain}`,
+      email: params.email,
+      iat: nowSec,
+      nbf: nowSec - 10,
+      exp: nowSec + (params.expOffsetSeconds ?? 600),
+    }),
+  );
+  const signingInput = `${header}.${payload}`;
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      'RSASSA-PKCS1-v1_5',
+      params.privateKey,
+      new TextEncoder().encode(signingInput),
+    ),
+  );
+  return `${signingInput}.${b64Url(sig)}`;
+}
 
 describe('API Auth Admin 2FA & Sessions courtes — Étape 1.7', () => {
   let mf: Miniflare;
@@ -279,84 +316,215 @@ describe('API Auth Admin 2FA & Sessions courtes — Étape 1.7', () => {
       .bind(enc, 'adm_1')
       .run();
 
-    const loginRes = await app.request(
-      '/v1/admin/auth/login',
+    clearCloudflareAccessJwksCache();
+    const cfTeamDomain = 'nrisa-team.cloudflareaccess.com';
+    const cfAud = 'nrisa-admin-aud-tag-2026';
+    const cfKeyPair = (await crypto.subtle.generateKey(
       {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'CF-Connecting-IP': '102.176.50.20',
-          'CF-Access-Jwt-Assertion': 'cf-jwt-ok',
-          'CF-Access-Authenticated-User-Email': 'admin@nrisa.bf',
-        },
-        body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NrisaAdmin#2026!' }),
+        name: 'RSASSA-PKCS1-v1_5',
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: 'SHA-256',
       },
-      createEnv({ CLOUDFLARE_ACCESS_REQUIRED: 'true' }),
-    );
-    expect(loginRes.status).toBe(200);
-    const { challengeToken } = (await loginRes.json()) as { challengeToken: string };
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    const cfPublicJwk = {
+      ...((await crypto.subtle.exportKey('jwk', cfKeyPair.publicKey)) as JsonWebKey),
+      kid: 'cf-key-1',
+      alg: 'RS256',
+      use: 'sig',
+    };
+    let accessToken = '';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes('/cdn-cgi/access/certs')) {
+        return new Response(JSON.stringify({ keys: [cfPublicJwk] }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    });
 
-    const code = await computeTotpCode(secret, Math.floor(Date.now() / 1000 / 30));
-    const mfaRes = await app.request(
-      '/v1/admin/auth/mfa/verify',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'CF-Connecting-IP': '102.176.50.20',
-          'CF-Access-Jwt-Assertion': 'cf-jwt-ok',
-          'CF-Access-Authenticated-User-Email': 'admin@nrisa.bf',
+    try {
+      const cfEnv = createEnv({
+        CLOUDFLARE_ACCESS_REQUIRED: 'true',
+        CLOUDFLARE_ACCESS_TEAM_DOMAIN: cfTeamDomain,
+        CLOUDFLARE_ACCESS_AUD: cfAud,
+      });
+
+      // Un en-tête CF-Access-Jwt-Assertion non signé / factice doit être rejeté (403)
+      const forgedCfLogin = await app.request(
+        '/v1/admin/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '102.176.50.19',
+            'CF-Access-Jwt-Assertion': 'cf-jwt-ok',
+            'CF-Access-Authenticated-User-Email': 'admin@nrisa.bf',
+          },
+          body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NrisaAdmin#2026!' }),
         },
-        body: JSON.stringify({ challengeToken, code }),
-      },
-      createEnv({ CLOUDFLARE_ACCESS_REQUIRED: 'true' }),
-    );
-    expect(mfaRes.status).toBe(200);
-    const { accessToken } = (await mfaRes.json()) as { accessToken: string };
+        cfEnv,
+      );
+      expect(forgedCfLogin.status).toBe(403);
 
-    // Sans en-têtes Cloudflare Access -> 403 lorsque CLOUDFLARE_ACCESS_REQUIRED=true
-    const missingCfAccess = await app.request(
-      '/v1/admin/auth/me',
-      { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` } },
-      createEnv({ CLOUDFLARE_ACCESS_REQUIRED: 'true' }),
-    );
-    expect(missingCfAccess.status).toBe(403);
+      const validCfJwt = await createSignedCloudflareAccessJwt({
+        privateKey: cfKeyPair.privateKey,
+        kid: 'cf-key-1',
+        teamDomain: cfTeamDomain,
+        aud: cfAud,
+        email: 'admin@nrisa.bf',
+      });
 
-    // Simuler une re-confirmation périmée (10 min) -> action sensible bloquée (403)
-    const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    await db
-      .prepare('UPDATE admin_sessions SET last_reauth_at = ? WHERE user_id = ?')
-      .bind(tenMinAgo, 'adm_1')
-      .run();
-
-    const staleSensitive = await app.request(
-      '/v1/admin/test-sensitive',
-      { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } },
-      createEnv(),
-    );
-    expect(staleSensitive.status).toBe(403);
-
-    // Re-confirmation par mot de passe -> action sensible autorisée
-    const reauthRes = await app.request(
-      '/v1/admin/auth/reauth',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
+      const loginRes = await app.request(
+        '/v1/admin/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '102.176.50.20',
+            'CF-Access-Jwt-Assertion': validCfJwt,
+            'CF-Access-Authenticated-User-Email': 'admin@nrisa.bf',
+          },
+          body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NrisaAdmin#2026!' }),
         },
-        body: JSON.stringify({ password: 'NrisaAdmin#2026!' }),
-      },
-      createEnv(),
-    );
-    expect(reauthRes.status).toBe(200);
+        cfEnv,
+      );
+      expect(loginRes.status).toBe(200);
+      const { challengeToken } = (await loginRes.json()) as { challengeToken: string };
 
-    const allowedSensitive = await app.request(
-      '/v1/admin/test-sensitive',
-      { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } },
-      createEnv(),
-    );
-    expect(allowedSensitive.status).toBe(200);
+      const code = await computeTotpCode(secret, Math.floor(Date.now() / 1000 / 30));
+      const mfaRes = await app.request(
+        '/v1/admin/auth/mfa/verify',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '102.176.50.20',
+            'CF-Access-Jwt-Assertion': validCfJwt,
+            'CF-Access-Authenticated-User-Email': 'admin@nrisa.bf',
+          },
+          body: JSON.stringify({ challengeToken, code }),
+        },
+        cfEnv,
+      );
+      expect(mfaRes.status).toBe(200);
+      const mfaData = (await mfaRes.json()) as {
+        accessToken: string;
+        csrfToken: string;
+      };
+      accessToken = mfaData.accessToken;
+      const { csrfToken } = mfaData;
+      const headersWithSetCookie = mfaRes.headers as Headers & { getSetCookie?: () => string[] };
+      const setCookies = headersWithSetCookie.getSetCookie?.() ?? [
+        mfaRes.headers.get('set-cookie') ?? '',
+      ];
+      const joinedCookies = setCookies.join('\n');
+      expect(joinedCookies).toContain('nrisa_admin_session=');
+      expect(joinedCookies).toContain('HttpOnly');
+      expect(joinedCookies).toContain('SameSite=Strict');
+      expect(joinedCookies).toContain(`nrisa_admin_csrf=${csrfToken}`);
+
+      // Sans en-têtes Cloudflare Access -> 403 lorsque CLOUDFLARE_ACCESS_REQUIRED=true
+      const missingCfAccess = await app.request(
+        '/v1/admin/auth/me',
+        { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` } },
+        cfEnv,
+      );
+      expect(missingCfAccess.status).toBe(403);
+
+      // Authentification par cookie HttpOnly sans en-tête Authorization
+      const cookieHeader = `nrisa_admin_session=${encodeURIComponent(accessToken)}; nrisa_admin_csrf=${encodeURIComponent(csrfToken)}`;
+      const meViaCookie = await app.request(
+        '/v1/admin/auth/me',
+        { method: 'GET', headers: { Cookie: cookieHeader } },
+        createEnv(),
+      );
+      expect(meViaCookie.status).toBe(200);
+
+      // Mutation via cookie sans X-CSRF-Token -> rejetée (403 CSRF_TOKEN_INVALID)
+      const missingCsrf = await app.request(
+        '/v1/admin/auth/reauth',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+          body: JSON.stringify({ password: 'NrisaAdmin#2026!' }),
+        },
+        createEnv(),
+      );
+      expect(missingCsrf.status).toBe(403);
+
+      // Mutation via cookie avec origine étrangère -> rejetée (403 CSRF_ORIGIN_FORBIDDEN)
+      const evilOriginCsrf = await app.request(
+        '/v1/admin/auth/reauth',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: cookieHeader,
+            'X-CSRF-Token': csrfToken,
+            Origin: 'https://evil-attacker.example',
+          },
+          body: JSON.stringify({ password: 'NrisaAdmin#2026!' }),
+        },
+        createEnv(),
+      );
+      expect(evilOriginCsrf.status).toBe(403);
+
+      // Mutation via cookie avec X-CSRF-Token valide -> autorisée (200)
+      const validCsrfReauth = await app.request(
+        '/v1/admin/auth/reauth',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: cookieHeader,
+            'X-CSRF-Token': csrfToken,
+            Origin: 'http://localhost:5173',
+          },
+          body: JSON.stringify({ password: 'NrisaAdmin#2026!' }),
+        },
+        createEnv(),
+      );
+      expect(validCsrfReauth.status).toBe(200);
+
+      // Simuler une re-confirmation périmée (10 min) -> action sensible bloquée (403)
+      const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      await db
+        .prepare('UPDATE admin_sessions SET last_reauth_at = ? WHERE user_id = ?')
+        .bind(tenMinAgo, 'adm_1')
+        .run();
+
+      const staleSensitive = await app.request(
+        '/v1/admin/test-sensitive',
+        { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } },
+        createEnv(),
+      );
+      expect(staleSensitive.status).toBe(403);
+
+      // Re-confirmation par mot de passe -> action sensible autorisée
+      const reauthRes = await app.request(
+        '/v1/admin/auth/reauth',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ password: 'NrisaAdmin#2026!' }),
+        },
+        createEnv(),
+      );
+      expect(reauthRes.status).toBe(200);
+
+      const allowedSensitive = await app.request(
+        '/v1/admin/test-sensitive',
+        { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } },
+        createEnv(),
+      );
+      expect(allowedSensitive.status).toBe(200);
+    } finally {
+      fetchSpy.mockRestore();
+    }
 
     // Simuler inactivité de 20 min -> /me coupe la session (401 ADMIN_SESSION_INACTIVE)
     const twentyMinAgo = new Date(Date.now() - 20 * 60 * 1000).toISOString();

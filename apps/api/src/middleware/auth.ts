@@ -1,7 +1,8 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AdminInternalRole, AppContext, EnvBindings } from '../types/env';
 import { AppError } from '../lib/errors';
-import { verifyAccessToken } from '../lib/crypto';
+import { verifyAccessToken, timingSafeEqualHex } from '../lib/crypto';
+import { verifyCloudflareAccessAssertion } from '../lib/cloudflare-access';
 import {
   hasAdminPermission,
   hasAnyUserRole,
@@ -16,6 +17,82 @@ import { recordSecurityEvent } from '../lib/security-alerts';
 export const DEFAULT_ADMIN_SESSION_MAX_SECONDS = 2 * 60 * 60;
 export const DEFAULT_ADMIN_INACTIVITY_SECONDS = 15 * 60;
 export const DEFAULT_ADMIN_REAUTH_MAX_AGE_SECONDS = 5 * 60;
+export const ADMIN_SESSION_COOKIE_NAME = 'nrisa_admin_session';
+export const ADMIN_CSRF_COOKIE_NAME = 'nrisa_admin_csrf';
+
+const MUTATING_HTTP_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  const cookies: Record<string, string> = Object.create(null) as Record<string, string>;
+  if (!cookieHeader) return cookies;
+  for (const part of cookieHeader.split(';')) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = part.slice(0, eqIndex).trim();
+    const val = part.slice(eqIndex + 1).trim();
+    if (key && key !== '__proto__' && key !== 'constructor') {
+      try {
+        cookies[key] = decodeURIComponent(val);
+      } catch {
+        cookies[key] = val;
+      }
+    }
+  }
+  return cookies;
+}
+
+function isLocalDevHttpOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      parsed.pathname === '/' &&
+      !parsed.search &&
+      !parsed.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isOriginAllowedForAdminCookie(origin: string, env: EnvBindings): boolean {
+  const allowedOrigins = (env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (allowedOrigins.includes(origin)) return true;
+  if (env.ENVIRONMENT === 'development' && isLocalDevHttpOrigin(origin)) {
+    return true;
+  }
+  return false;
+}
+
+export function buildAdminSessionCookieHeader(
+  env: EnvBindings,
+  token: string,
+  maxAgeSeconds: number,
+): string {
+  const secureFlag = env.ENVIRONMENT === 'development' ? '' : '; Secure';
+  return `${ADMIN_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/v1/admin; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${secureFlag}`;
+}
+
+export function buildAdminCsrfCookieHeader(
+  env: EnvBindings,
+  csrfToken: string,
+  maxAgeSeconds: number,
+): string {
+  const secureFlag = env.ENVIRONMENT === 'development' ? '' : '; Secure';
+  return `${ADMIN_CSRF_COOKIE_NAME}=${encodeURIComponent(csrfToken)}; Path=/; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${secureFlag}`;
+}
+
+export function clearAdminCookiesHeaders(env: EnvBindings): [string, string] {
+  const secureFlag = env.ENVIRONMENT === 'development' ? '' : '; Secure';
+  return [
+    `${ADMIN_SESSION_COOKIE_NAME}=; Path=/v1/admin; HttpOnly; SameSite=Strict; Max-Age=0${secureFlag}`,
+    `${ADMIN_CSRF_COOKIE_NAME}=; Path=/; SameSite=Strict; Max-Age=0${secureFlag}`,
+  ];
+}
 
 const VALID_ADMIN_INTERNAL_ROLES = new Set<AdminInternalRole>([
   'super_admin',
@@ -101,30 +178,12 @@ export function parseAdminRoles(rolesJson: string): string[] {
   return [];
 }
 
-export function assertCloudflareAccessIfRequired(
+export async function assertCloudflareAccessIfRequired(
   env: EnvBindings,
   headers: Headers,
   expectedEmail: string | null,
-): void {
-  if (env.CLOUDFLARE_ACCESS_REQUIRED !== 'true') {
-    return;
-  }
-  const cfJwt = headers.get('cf-access-jwt-assertion')?.trim();
-  const cfEmail = headers.get('cf-access-authenticated-user-email')?.trim().toLowerCase();
-  if (!cfJwt || !cfEmail) {
-    throw new AppError(
-      403,
-      'CLOUDFLARE_ACCESS_REQUIRED',
-      'Accès restreint via Cloudflare Access requis.',
-    );
-  }
-  if (expectedEmail && cfEmail !== expectedEmail.toLowerCase()) {
-    throw new AppError(
-      403,
-      'CLOUDFLARE_ACCESS_MISMATCH',
-      'Identité Cloudflare Access non autorisée pour ce compte.',
-    );
-  }
+): Promise<void> {
+  await verifyCloudflareAccessAssertion({ env, headers, expectedEmail });
 }
 
 interface LiveUserAuthRow {
@@ -246,13 +305,55 @@ interface AdminSessionRow {
 
 export const requireAdminAuth: MiddlewareHandler<AppContext> = async (c, next) => {
   const authHeader = c.req.header('authorization') ?? '';
-  if (!authHeader.startsWith('Bearer ')) {
+  let token = '';
+  let authenticatedViaCookie = false;
+
+  if (authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice('Bearer '.length).trim();
+  } else {
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const cookieToken = cookies[ADMIN_SESSION_COOKIE_NAME]?.trim() ?? '';
+    if (cookieToken) {
+      token = cookieToken;
+      authenticatedViaCookie = true;
+    }
+  }
+
+  if (!token) {
     throw new AppError(401, 'UNAUTHORIZED', 'Authentification administrateur requise.');
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    throw new AppError(401, 'UNAUTHORIZED', 'Authentification administrateur requise.');
+  // Protection CSRF stricte (Origin + Double-Submit X-CSRF-Token) pour les sessions par cookie HttpOnly
+  if (authenticatedViaCookie && MUTATING_HTTP_METHODS.has(c.req.method.toUpperCase())) {
+    const originHeader = c.req.header('origin')?.trim();
+    if (originHeader && !isOriginAllowedForAdminCookie(originHeader, c.env)) {
+      await recordSecurityEvent(c.env.DB, {
+        userId: null,
+        eventType: 'admin_csrf_origin_rejected',
+        ipAddress: c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null,
+        deviceInfo: c.req.header('user-agent') || null,
+        details: { path: c.req.path, method: c.req.method, origin: originHeader },
+      });
+      throw new AppError(403, 'CSRF_ORIGIN_FORBIDDEN', 'Origine de requête non autorisée.');
+    }
+
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const csrfCookie = cookies[ADMIN_CSRF_COOKIE_NAME]?.trim() ?? '';
+    const csrfHeader = c.req.header('x-csrf-token')?.trim() ?? '';
+    if (!csrfCookie || !csrfHeader || !timingSafeEqualHex(csrfCookie, csrfHeader)) {
+      await recordSecurityEvent(c.env.DB, {
+        userId: null,
+        eventType: 'admin_csrf_rejected',
+        ipAddress: c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null,
+        deviceInfo: c.req.header('user-agent') || null,
+        details: { path: c.req.path, method: c.req.method },
+      });
+      throw new AppError(
+        403,
+        'CSRF_TOKEN_INVALID',
+        'Jeton de sécurité anti-CSRF manquant ou invalide.',
+      );
+    }
   }
 
   const secret = resolveJwtSecret(c.env);
@@ -298,7 +399,7 @@ export const requireAdminAuth: MiddlewareHandler<AppContext> = async (c, next) =
     throw new AppError(403, 'FORBIDDEN', 'Accès administrateur non autorisé.');
   }
 
-  assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, row.email);
+  await assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, row.email);
 
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();

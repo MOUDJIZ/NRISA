@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminSubscriptionStatus = 'active' | 'grace_period' | 'expired' | 'cancelled';
@@ -109,7 +110,7 @@ export class HttpAdminSubscriptionsClient implements AdminSubscriptionsClient {
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/subscriptions${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/subscriptions${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -120,7 +121,7 @@ export class HttpAdminSubscriptionsClient implements AdminSubscriptionsClient {
   }
 
   async runLifecycle(accessToken: string, sendReminders = true) {
-    const res = await fetch(`${this.apiBase}/v1/admin/subscriptions/lifecycle/run`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/subscriptions/lifecycle/run`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -146,7 +147,7 @@ export class HttpAdminSubscriptionsClient implements AdminSubscriptionsClient {
     subscriptionId: string,
     reason: string,
   ): Promise<{ subscription: AdminSubscriberItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
       {
         method: 'POST',
@@ -167,7 +168,7 @@ export class HttpAdminSubscriptionsClient implements AdminSubscriptionsClient {
     extraDays: number,
     reason: string,
   ): Promise<{ subscription: AdminSubscriberItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/subscriptions/${encodeURIComponent(subscriptionId)}/extend`,
       {
         method: 'POST',

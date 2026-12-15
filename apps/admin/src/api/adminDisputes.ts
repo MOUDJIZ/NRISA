@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminDisputeStatus = 'open' | 'in_review' | 'resolved' | 'dismissed';
@@ -170,7 +171,7 @@ export class HttpAdminDisputesClient implements AdminDisputesClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/disputes${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/disputes${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -181,7 +182,7 @@ export class HttpAdminDisputesClient implements AdminDisputesClient {
   }
 
   async getDetail(accessToken: string, disputeId: string): Promise<AdminDisputeDetailResponse> {
-    const res = await fetch(`${this.apiBase}/v1/admin/disputes/${encodeURIComponent(disputeId)}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/disputes/${encodeURIComponent(disputeId)}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -196,7 +197,7 @@ export class HttpAdminDisputesClient implements AdminDisputesClient {
     disputeId: string,
     note?: string,
   ): Promise<{ dispute: AdminDisputeItem }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/disputes/${encodeURIComponent(disputeId)}/review`,
       {
         method: 'POST',
@@ -212,7 +213,7 @@ export class HttpAdminDisputesClient implements AdminDisputesClient {
   }
 
   async addNote(accessToken: string, disputeId: string, note: string) {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/disputes/${encodeURIComponent(disputeId)}/notes`,
       {
         method: 'POST',
@@ -232,7 +233,7 @@ export class HttpAdminDisputesClient implements AdminDisputesClient {
     disputeId: string,
     payload: { outcome: AdminDisputeOutcome; note: string; refundAmount?: number },
   ) {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/disputes/${encodeURIComponent(disputeId)}/decide`,
       {
         method: 'POST',

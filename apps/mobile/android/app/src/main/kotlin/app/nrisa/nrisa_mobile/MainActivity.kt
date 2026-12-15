@@ -1,12 +1,21 @@
 package app.nrisa.nrisa_mobile
 
+import android.annotation.SuppressLint
+import android.app.Dialog
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,6 +24,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterFragmentActivity() {
     private data class OpenPdfHandle(
@@ -25,6 +35,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     private val openDocuments = ConcurrentHashMap<String, OpenPdfHandle>()
     private val pdfExecutor = Executors.newSingleThreadExecutor()
+    private var activeTurnstileDialog: Dialog? = null
+    private var activeTurnstileWebView: WebView? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -180,6 +192,155 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(
+            messenger,
+            "app.nrisa.mobile/turnstile",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "getToken") {
+                val siteKey = call.argument<String>("siteKey")?.trim().orEmpty()
+                val action = call.argument<String>("action")?.trim().orEmpty().ifEmpty { "auth" }
+                if (!TURNSTILE_SITE_KEY_REGEX.matches(siteKey) || !TURNSTILE_ACTION_REGEX.matches(action)) {
+                    result.error("INVALID_TURNSTILE_ARGS", "Paramètres Turnstile invalides.", null)
+                    return@setMethodCallHandler
+                }
+                runOnUiThread {
+                    launchTurnstileChallenge(siteKey, action, result)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun launchTurnstileChallenge(
+        siteKey: String,
+        action: String,
+        result: MethodChannel.Result,
+    ) {
+        dismissActiveTurnstile()
+        val settled = AtomicBoolean(false)
+
+        fun finishWith(token: String?) {
+            if (!settled.compareAndSet(false, true)) return
+            runOnUiThread {
+                dismissActiveTurnstile()
+                result.success(token)
+            }
+        }
+
+        val webView = WebView(this)
+        val settings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = false
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): Boolean {
+                val host = request?.url?.host?.lowercase().orEmpty()
+                val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                val allowed = scheme == "https" && (
+                    host == "challenges.cloudflare.com" ||
+                        host == "nrisa.app" ||
+                        host.endsWith(".nrisa.app")
+                    )
+                return !allowed
+            }
+        }
+
+        webView.addJavascriptInterface(
+            object {
+                @JavascriptInterface
+                fun onToken(token: String?) {
+                    val clean = token?.trim()
+                    finishWith(if (clean.isNullOrEmpty()) null else clean)
+                }
+
+                @JavascriptInterface
+                fun onError() {
+                    finishWith(null)
+                }
+            },
+            "NrisaTurnstile",
+        )
+
+        val dialog = Dialog(this)
+        dialog.setTitle("Vérification de sécurité")
+        dialog.setCancelable(true)
+        dialog.setOnCancelListener { finishWith(null) }
+        dialog.setContentView(
+            webView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.density * 220).toInt(),
+            ),
+        )
+
+        activeTurnstileDialog = dialog
+        activeTurnstileWebView = webView
+
+        val html = """
+            <!DOCTYPE html>
+            <html lang="fr">
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=nrisaRenderTurnstile" async defer></script>
+              <style>
+                body { margin: 0; padding: 24px 12px; display: flex; justify-content: center; align-items: center; background: #ffffff; font-family: sans-serif; }
+              </style>
+            </head>
+            <body>
+              <div id="ts-root"></div>
+              <script>
+                function nrisaRenderTurnstile() {
+                  if (!window.turnstile) { NrisaTurnstile.onError(); return; }
+                  window.turnstile.render('#ts-root', {
+                    sitekey: '$siteKey',
+                    action: '$action',
+                    callback: function(token) { NrisaTurnstile.onToken(token); },
+                    'error-callback': function() { NrisaTurnstile.onError(); },
+                    'expired-callback': function() { NrisaTurnstile.onError(); }
+                  });
+                }
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+
+        dialog.show()
+        webView.loadDataWithBaseURL(
+            Uri.parse("https://nrisa.app/").toString(),
+            html,
+            "text/html",
+            "UTF-8",
+            null,
+        )
+    }
+
+    private fun dismissActiveTurnstile() {
+        try {
+            activeTurnstileWebView?.let { wv ->
+                wv.removeJavascriptInterface("NrisaTurnstile")
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                wv.destroy()
+            }
+        } catch (_: Exception) {
+        }
+        activeTurnstileWebView = null
+        try {
+            activeTurnstileDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        activeTurnstileDialog = null
     }
 
     private fun closeHandle(handle: String) {
@@ -197,11 +358,17 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        dismissActiveTurnstile()
         for (handle in openDocuments.keys.toList()) {
             closeHandle(handle)
         }
         pdfExecutor.shutdown()
         super.onDestroy()
+    }
+
+    companion object {
+        private val TURNSTILE_SITE_KEY_REGEX = Regex("^[A-Za-z0-9_-]{8,128}$")
+        private val TURNSTILE_ACTION_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
     }
 
     private fun detectRootIndicators(): List<String> {

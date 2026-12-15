@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export interface MapPoint {
@@ -154,7 +155,7 @@ export class HttpAdminDeliveriesClient implements AdminDeliveriesClient {
     if (params.includeCompleted) qs.set('includeCompleted', 'true');
     const query = qs.toString();
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/deliveries/live${query ? `?${query}` : ''}`,
       {
         method: 'GET',
@@ -168,7 +169,7 @@ export class HttpAdminDeliveriesClient implements AdminDeliveriesClient {
   }
 
   async retrySearch(accessToken: string, deliveryId: string) {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/deliveries/${encodeURIComponent(deliveryId)}/retry-search`,
       {
         method: 'POST',

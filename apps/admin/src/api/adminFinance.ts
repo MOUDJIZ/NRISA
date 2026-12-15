@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type LedgerEntryTypeFilter =
@@ -232,7 +233,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
         : undefined;
     throw new AdminApiError(
       errObj?.code || 'ADMIN_API_ERROR',
-      errObj?.message || 'Erreur lors du chargement des données financières.',
+      errObj?.message || 'Erreur lors du chargement des donnÃ©es financiÃ¨res.',
       res.status,
     );
   }
@@ -251,7 +252,7 @@ export class HttpAdminFinanceClient implements AdminFinanceClient {
     if (params.to) qs.set('to', params.to);
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/finance/summary${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/finance/summary${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -279,7 +280,7 @@ export class HttpAdminFinanceClient implements AdminFinanceClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/finance/transactions${query ? `?${query}` : ''}`,
       {
         method: 'GET',
@@ -306,7 +307,7 @@ export class HttpAdminFinanceClient implements AdminFinanceClient {
     if (params.q) qs.set('q', params.q);
     const query = qs.toString();
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/finance/transactions/export${query ? `?${query}` : ''}`,
       {
         method: 'GET',
@@ -342,7 +343,7 @@ export class HttpAdminFinanceClient implements AdminFinanceClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/finance/payment-transactions${query ? `?${query}` : ''}`,
       {
         method: 'GET',
@@ -356,7 +357,7 @@ export class HttpAdminFinanceClient implements AdminFinanceClient {
   }
 
   async getCommissions(accessToken: string, limit = 20): Promise<AdminCommissionsResponse> {
-    const res = await fetch(`${this.apiBase}/v1/admin/finance/commissions?limit=${limit}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/finance/commissions?limit=${limit}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',

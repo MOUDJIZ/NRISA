@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type SettingDomain =
@@ -192,7 +193,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
         : undefined;
     throw new AdminApiError(
       errObj?.code || 'ADMIN_SETTINGS_ERROR',
-      errObj?.message || 'Erreur lors du traitement des paramètres plateforme.',
+      errObj?.message || 'Erreur lors du traitement des paramÃ¨tres plateforme.',
       res.status,
     );
   }
@@ -203,7 +204,7 @@ export class HttpAdminSettingsClient implements AdminSettingsClient {
   constructor(private readonly apiBase: string = DEFAULT_API_BASE) {}
 
   async listSettings(accessToken: string): Promise<{ settings: AdminSettingRecord[] }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/settings`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/settings`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -217,7 +218,7 @@ export class HttpAdminSettingsClient implements AdminSettingsClient {
     accessToken: string,
     key: K,
   ): Promise<{ setting: AdminSettingRecord<K>; history: AdminSettingHistoryEntry[] }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -236,7 +237,7 @@ export class HttpAdminSettingsClient implements AdminSettingsClient {
     value: SettingValueMap[K],
     effectiveAt?: string,
   ): Promise<{ ok: true; historyId: string; setting: AdminSettingRecord<K> }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}`, {
       method: 'PUT',
       headers: {
         Accept: 'application/json',
@@ -256,7 +257,7 @@ export class HttpAdminSettingsClient implements AdminSettingsClient {
     key: K,
     effectiveAt?: string,
   ): Promise<{ ok: true; historyId: string; setting: AdminSettingRecord<K> }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}/reset`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}/reset`, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
@@ -274,7 +275,7 @@ export class HttpAdminSettingsClient implements AdminSettingsClient {
     historyId: string,
     options?: RollbackSettingOptions,
   ): Promise<{ ok: true; historyId: string; setting: AdminSettingRecord<K> }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/settings/${encodeURIComponent(key)}/rollback`,
       {
         method: 'POST',

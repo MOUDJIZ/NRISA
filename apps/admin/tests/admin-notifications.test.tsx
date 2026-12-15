@@ -3,13 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import type { AdminAuthClient, AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminNotificationsClient } from '../src/api/adminNotifications';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-94-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -90,7 +91,7 @@ describe('Panneau Admin Notifications Groupées UI (Étape 9.4)', () => {
 
   it('refuse l’accès Notifications groupées au rôle finance', async () => {
     const finSession = makeSession('finance');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(finSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(finSession));
     const notificationsClient: AdminNotificationsClient = {
       previewAudience: vi.fn(),
       listCampaigns: vi.fn(),
@@ -120,7 +121,7 @@ describe('Panneau Admin Notifications Groupées UI (Étape 9.4)', () => {
 
   it('prévisualise l’audience et envoie une campagne groupée pour le Super-admin', async () => {
     const superSession = makeSession('super_admin');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(superSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(superSession));
 
     const sentCampaign = {
       id: 'cmp_1',

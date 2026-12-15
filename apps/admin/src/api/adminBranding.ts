@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export interface AdminBrandingConfigView {
@@ -60,7 +61,7 @@ export class HttpAdminBrandingClient implements AdminBrandingClient {
     init: RequestInit = {},
   ): Promise<T> {
     const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
-    const res = await fetch(`${this.baseUrl.replace(/\/+$/, '')}${path}`, {
+    const res = await adminFetch(`${this.baseUrl.replace(/\/+$/, '')}${path}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${accessToken}`,

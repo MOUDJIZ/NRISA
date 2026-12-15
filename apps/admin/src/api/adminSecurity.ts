@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export interface SecurityLogItem {
@@ -61,7 +62,7 @@ export class HttpAdminSecurityClient implements AdminSecurityClient {
   async listLogs(accessToken: string, query: SecurityLogsQuery = {}): Promise<SecurityLogsResponse> {
     let response: Response;
     try {
-      response = await fetch(
+      response = await adminFetch(
         `${this.baseUrl}/v1/admin/security-logs${this.buildQueryString(query)}`,
         {
           method: 'GET',
@@ -69,7 +70,7 @@ export class HttpAdminSecurityClient implements AdminSecurityClient {
         },
       );
     } catch {
-      throw new AdminApiError('NETWORK_ERROR', 'Impossible de charger le journal de sécurité.');
+      throw new AdminApiError('NETWORK_ERROR', 'Impossible de charger le journal de sÃ©curitÃ©.');
     }
 
     const data = (await response.json().catch(() => null)) as
@@ -81,7 +82,7 @@ export class HttpAdminSecurityClient implements AdminSecurityClient {
       const errObj = data && 'error' in data ? data.error : undefined;
       throw new AdminApiError(
         errObj?.code ?? 'SECURITY_LOGS_ERROR',
-        errObj?.message ?? 'Erreur lors du chargement du journal de sécurité.',
+        errObj?.message ?? 'Erreur lors du chargement du journal de sÃ©curitÃ©.',
         response.status,
       );
     }
@@ -94,7 +95,7 @@ export class HttpAdminSecurityClient implements AdminSecurityClient {
     const sep = qs ? '&' : '?';
     let response: Response;
     try {
-      response = await fetch(
+      response = await adminFetch(
         `${this.baseUrl}/v1/admin/security-logs/export${qs}${sep}format=csv`,
         {
           method: 'GET',
@@ -102,7 +103,7 @@ export class HttpAdminSecurityClient implements AdminSecurityClient {
         },
       );
     } catch {
-      throw new AdminApiError('NETWORK_ERROR', "Impossible d'exporter le journal de sécurité.");
+      throw new AdminApiError('NETWORK_ERROR', "Impossible d'exporter le journal de sÃ©curitÃ©.");
     }
 
     if (!response.ok) {
@@ -111,7 +112,7 @@ export class HttpAdminSecurityClient implements AdminSecurityClient {
       } | null;
       throw new AdminApiError(
         data?.error?.code ?? 'EXPORT_ERROR',
-        data?.error?.message ?? "Erreur lors de l'export du journal de sécurité.",
+        data?.error?.message ?? "Erreur lors de l'export du journal de sÃ©curitÃ©.",
         response.status,
       );
     }

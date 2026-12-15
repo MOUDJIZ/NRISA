@@ -2,6 +2,7 @@ import DeviceCheck
 import Flutter
 import PDFKit
 import UIKit
+import WebKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -10,6 +11,7 @@ import UIKit
   private var secureProtectionActive = false
   private var openPdfDocuments: [String: PDFDocument] = [:]
   private let pdfQueue = DispatchQueue(label: "app.nrisa.mobile.pdfRenderer", qos: .userInitiated)
+  private var activeTurnstileController: TurnstileModalViewController?
 
   override func application(
     _ application: UIApplication,
@@ -172,6 +174,71 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+
+    let turnstileChannel = FlutterMethodChannel(
+      name: "app.nrisa.mobile/turnstile",
+      binaryMessenger: messenger
+    )
+    turnstileChannel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "getToken" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let self = self,
+            let args = call.arguments as? [String: Any],
+            let rawSiteKey = args["siteKey"] as? String
+      else {
+        result(FlutterError(code: "INVALID_TURNSTILE_ARGS", message: "Paramètres Turnstile invalides.", details: nil))
+        return
+      }
+      let siteKey = rawSiteKey.trimmingCharacters(in: .whitespacesAndNewlines)
+      let rawAction = (args["action"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "auth"
+      let action = rawAction.isEmpty ? "auth" : rawAction
+      guard Self.isValidTurnstileParam(siteKey, minLen: 8, maxLen: 128),
+            Self.isValidTurnstileParam(action, minLen: 1, maxLen: 64)
+      else {
+        result(FlutterError(code: "INVALID_TURNSTILE_ARGS", message: "Format siteKey ou action invalide.", details: nil))
+        return
+      }
+
+      DispatchQueue.main.async {
+        self.presentTurnstileChallenge(siteKey: siteKey, action: action, result: result)
+      }
+    }
+  }
+
+  private static func isValidTurnstileParam(_ value: String, minLen: Int, maxLen: Int) -> Bool {
+    guard value.count >= minLen && value.count <= maxLen else { return false }
+    return value.unicodeScalars.allSatisfy { scalar in
+      (scalar.value >= 48 && scalar.value <= 57) ||
+      (scalar.value >= 65 && scalar.value <= 90) ||
+      (scalar.value >= 97 && scalar.value <= 122) ||
+      scalar.value == 45 || scalar.value == 95
+    }
+  }
+
+  private func presentTurnstileChallenge(
+    siteKey: String,
+    action: String,
+    result: @escaping FlutterResult
+  ) {
+    let presenter = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+      .first(where: { $0.isKeyWindow })?.rootViewController ?? self.window?.rootViewController
+
+    guard let rootVC = presenter else {
+      result(nil)
+      return
+    }
+
+    let modal = TurnstileModalViewController(siteKey: siteKey, action: action) { [weak self] token in
+      self?.activeTurnstileController = nil
+      result(token)
+    }
+    modal.modalPresentationStyle = .formSheet
+    self.activeTurnstileController = modal
+    rootVC.present(modal, animated: true)
   }
 
   private func setSecureScreenProtection(enabled: Bool) {
@@ -255,5 +322,125 @@ import UIKit
     ]
     return suspiciousPaths.filter { FileManager.default.fileExists(atPath: $0) }
     #endif
+  }
+}
+
+private final class TurnstileModalViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+  private let siteKey: String
+  private let action: String
+  private var completion: ((String?) -> Void)?
+  private var webView: WKWebView?
+
+  init(siteKey: String, action: String, completion: @escaping (String?) -> Void) {
+    self.siteKey = siteKey
+    self.action = action
+    self.completion = completion
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    return nil
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+
+    let contentController = WKUserContentController()
+    contentController.add(self, name: "nrisaTurnstile")
+
+    let config = WKWebViewConfiguration()
+    config.userContentController = contentController
+    config.websiteDataStore = .nonPersistent()
+
+    let wv = WKWebView(frame: view.bounds, configuration: config)
+    wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    wv.navigationDelegate = self
+    view.addSubview(wv)
+    self.webView = wv
+
+    let html = """
+    <!DOCTYPE html>
+    <html lang="fr">
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=nrisaRenderTurnstile" async defer></script>
+      <style>
+        body { margin: 0; padding: 32px 12px; display: flex; justify-content: center; align-items: center; background: #ffffff; font-family: -apple-system, sans-serif; }
+      </style>
+    </head>
+    <body>
+      <div id="ts-root"></div>
+      <script>
+        function nrisaRenderTurnstile() {
+          if (!window.turnstile) {
+            window.webkit.messageHandlers.nrisaTurnstile.postMessage({ error: true });
+            return;
+          }
+          window.turnstile.render('#ts-root', {
+            sitekey: '\(siteKey)',
+            action: '\(action)',
+            callback: function(token) {
+              window.webkit.messageHandlers.nrisaTurnstile.postMessage({ token: token });
+            },
+            'error-callback': function() {
+              window.webkit.messageHandlers.nrisaTurnstile.postMessage({ error: true });
+            },
+            'expired-callback': function() {
+              window.webkit.messageHandlers.nrisaTurnstile.postMessage({ error: true });
+            }
+          });
+        }
+      </script>
+    </body>
+    </html>
+    """
+    wv.loadHTMLString(html, baseURL: URL(string: "https://nrisa.app/"))
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    finish(token: nil)
+  }
+
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    if let dict = message.body as? [String: Any], let token = dict["token"] as? String, !token.isEmpty {
+      finish(token: token)
+    } else {
+      finish(token: nil)
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationAction: WKNavigationAction,
+    decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let url = navigationAction.request.url else {
+      decisionHandler(.cancel)
+      return
+    }
+    let scheme = (url.scheme ?? "").lowercased()
+    let host = (url.host ?? "").lowercased()
+    let allowed = scheme == "about" || (
+      scheme == "https" && (
+        host == "challenges.cloudflare.com" ||
+        host == "nrisa.app" ||
+        host.hasSuffix(".nrisa.app")
+      )
+    )
+    decisionHandler(allowed ? .allow : .cancel)
+  }
+
+  private func finish(token: String?) {
+    guard let done = completion else { return }
+    completion = nil
+    webView?.configuration.userContentController.removeScriptMessageHandler(forName: "nrisaTurnstile")
+    if presentingViewController != nil {
+      dismiss(animated: true) { done(token) }
+    } else {
+      done(token)
+    }
   }
 }

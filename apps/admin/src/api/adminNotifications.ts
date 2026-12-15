@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminBroadcastGroup =
@@ -104,7 +105,7 @@ export class HttpAdminNotificationsClient implements AdminNotificationsClient {
     qs.set('targetGroup', params.targetGroup);
     if (params.countryCode) qs.set('countryCode', params.countryCode);
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/notifications/audience-preview?${qs.toString()}`,
       {
         method: 'GET',
@@ -131,7 +132,7 @@ export class HttpAdminNotificationsClient implements AdminNotificationsClient {
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     const query = qs.toString();
 
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/notifications/campaigns${query ? `?${query}` : ''}`,
       {
         method: 'GET',
@@ -148,7 +149,7 @@ export class HttpAdminNotificationsClient implements AdminNotificationsClient {
     accessToken: string,
     payload: SendBroadcastPayload,
   ): Promise<{ campaign: AdminNotificationCampaignItem }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/notifications/broadcast`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/notifications/broadcast`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

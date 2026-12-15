@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminPlanBillingPeriod = 'monthly' | 'annual' | 'trial' | 'custom';
@@ -93,7 +94,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
         : undefined;
     throw new AdminApiError(
       errObj?.code || 'ADMIN_API_ERROR',
-      errObj?.message || 'Erreur lors de la gestion des formules d’abonnement.',
+      errObj?.message || 'Erreur lors de la gestion des formules dâ€™abonnement.',
       res.status,
     );
   }
@@ -113,7 +114,7 @@ export class HttpAdminPlansClient implements AdminPlansClient {
     if (params.isActive !== undefined) qs.set('isActive', String(params.isActive));
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/plans${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/plans${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -127,7 +128,7 @@ export class HttpAdminPlansClient implements AdminPlansClient {
     accessToken: string,
     payload: CreateAdminPlanPayload,
   ): Promise<{ plan: AdminSubscriptionPlan }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/plans`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/plans`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -144,7 +145,7 @@ export class HttpAdminPlansClient implements AdminPlansClient {
     planId: string,
     payload: UpdateAdminPlanPayload,
   ): Promise<{ plan: AdminSubscriptionPlan }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/plans/${encodeURIComponent(planId)}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/plans/${encodeURIComponent(planId)}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -161,7 +162,7 @@ export class HttpAdminPlansClient implements AdminPlansClient {
     planId: string,
     isActive: boolean,
   ): Promise<{ plan: AdminSubscriptionPlan }> {
-    const res = await fetch(
+    const res = await adminFetch(
       `${this.apiBase}/v1/admin/plans/${encodeURIComponent(planId)}/status`,
       {
         method: 'PATCH',

@@ -244,7 +244,7 @@ describe('Panneau Admin Finances — Étape 9.2 (Transactions, Commissions, Expo
 
   it('refuse l’accès Finances au rôle modérateur', async () => {
     const modSession = makeSession('moderator');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(modSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(modSession));
     const financeClient = makeFinanceClient();
 
     await act(async () => {
@@ -265,7 +265,7 @@ describe('Panneau Admin Finances — Étape 9.2 (Transactions, Commissions, Expo
 
   it('affiche les commissions, le registre, les paiements agrégateur et permet l’export CSV pour Finance', async () => {
     const finSession = makeSession('finance');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(finSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(finSession));
     const financeClient = makeFinanceClient();
 
     await act(async () => {

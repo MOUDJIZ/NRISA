@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type ReportStatus = 'open' | 'in_review' | 'resolved' | 'dismissed';
@@ -83,7 +84,7 @@ export class HttpAdminReportsClient implements AdminReportsClient {
   ): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await adminFetch(`${this.baseUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${accessToken}`,

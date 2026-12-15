@@ -16,6 +16,11 @@
     "typecheck": "npm --workspace=@nrisa/api run typecheck && npm --workspace=@nrisa/admin run typecheck",
     "test:api": "npm --workspace=@nrisa/api run test",
     "test:admin": "npm --workspace=@nrisa/admin run test",
+    "test:security": "npm --workspace=@nrisa/api run test:security",
+    "audit:deps": "npm audit --audit-level=high",
+    "audit:deps:prod": "npm audit --omit=dev --audit-level=high",
+    "check:secrets": "node scripts/pre-commit-secrets.mjs",
+    "prepare:hooks": "git config core.hooksPath .githooks",
     "test": "npm run test:api && npm run test:admin"
   },
   "engines": {

@@ -57,9 +57,41 @@ jobs:
         working-directory: apps/mobile
         run: flutter test
 
+  security_audit:
+    name: DevSecOps (Gitleaks, npm audit, Tests Sécurité)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Détection de secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Audit des dépendances de production (vulnérabilités high/critical)
+        run: npm run audit:deps:prod
+
+      - name: Audit informatif complet (incluant outils de dev)
+        continue-on-error: true
+        run: npm run audit:deps
+
+      - name: Exécuter la suite de sécurité et pentest API
+        run: npm run test:security
+
   deploy_staging:
     name: Déploiement automatique en préproduction
-    needs: [api_and_admin, mobile_flutter]
+    needs: [api_and_admin, mobile_flutter, security_audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:

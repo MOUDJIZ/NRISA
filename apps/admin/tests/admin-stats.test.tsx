@@ -3,13 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import type { AdminAuthClient, AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminStatsClient } from '../src/api/adminStats';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-95-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -198,7 +199,7 @@ describe('Panneau Admin Statistiques & Export UI (Étape 9.5)', () => {
 
   it('refuse l’accès Statistiques au rôle modérateur', async () => {
     const modSession = makeSession('moderator');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(modSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(modSession));
     const statsClient = makeStatsClient();
 
     await act(async () => {
@@ -219,7 +220,7 @@ describe('Panneau Admin Statistiques & Export UI (Étape 9.5)', () => {
 
   it('affiche les 4 sections de KPI, le graphique SVG et exporte en CSV et JSON pour Finance', async () => {
     const finSession = makeSession('finance');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(finSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(finSession));
     const statsClient = makeStatsClient();
 
     await act(async () => {

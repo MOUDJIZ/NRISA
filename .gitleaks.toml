@@ -1,0 +1,13 @@
+title = "NRISA Gitleaks Security Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclure uniquement les fichiers modèles sans secrets réels et les fixtures de tests"
+paths = [
+  '''apps/api/\.dev\.vars\.example$''',
+  '''apps/api/tests/.*\.test\.ts$''',
+  '''apps/admin/tests/.*\.test\.tsx?$''',
+  '''package-lock\.json$''',
+]

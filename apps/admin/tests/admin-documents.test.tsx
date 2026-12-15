@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import {
   AdminApiError,
+  saveStoredAdminSession,
   type AdminAuthClient,
   type AdminAuthSession,
 } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminDocumentItem,
   AdminDocumentsClient,
@@ -65,7 +67,7 @@ describe('Admin Modération Documents UI (Étape 4.3)', () => {
 
   it('permet au modérateur d’inspecter le PDF, d’approuver et de refuser avec motif (et gère reauth)', async () => {
     const session = makeSession('moderator');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
 
     const authClient: AdminAuthClient = {
       login: vi.fn(),
@@ -186,7 +188,7 @@ describe('Admin Modération Documents UI (Étape 4.3)', () => {
     await act(async () => {
       inspectBtn!.click();
     });
-    expect(documentsClient.fetchPdfBlob).toHaveBeenCalledWith('admin-jwt-mod-doc', 'doc_1');
+    expect(documentsClient.fetchPdfBlob).toHaveBeenCalledWith(COOKIE_SESSION_TOKEN, 'doc_1');
     expect(container.textContent).toContain('Aperçu PDF : Droit Commercial OHADA');
 
     const closeBtn = Array.from(container.querySelectorAll('button')).find(
@@ -222,7 +224,7 @@ describe('Admin Modération Documents UI (Étape 4.3)', () => {
 
   it('bloque le panneau Documents pour le rôle finance', async () => {
     const session = makeSession('finance');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
 
     const authClient: AdminAuthClient = {
       login: vi.fn(),

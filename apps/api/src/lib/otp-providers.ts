@@ -858,18 +858,45 @@ export class ConfiguredHttpEmailOtpProvider implements EmailOtpProvider {
     }
 
     if (provider === 'gmail_apps_script') {
+      const bodyText = (await res.text()).trim();
+      let parsed: { ok?: boolean; error?: string } | null = null;
       try {
-        const json = (await res.json()) as { ok?: boolean; error?: string };
-        if (json && json.ok === false) {
+        const raw = JSON.parse(bodyText) as unknown;
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          parsed = raw as { ok?: boolean; error?: string };
+        }
+      } catch {
+        parsed = null;
+      }
+
+      if (!parsed || parsed.ok !== true) {
+        if (parsed && parsed.ok === false) {
           throw new AppError(
             502,
             'OTP_DELIVERY_FAILED',
-            `Le script Gmail Apps Script a refusé la requête (${json.error || 'secret invalide'}).`,
+            `Le script Gmail Apps Script a refusé la requête (${parsed.error || 'secret invalide'}).`,
           );
         }
-      } catch (err) {
-        if (err instanceof AppError) throw err;
-        // Certains déploiements Apps Script renvoient du texte vide/HTML après redirection
+        const lower = bodyText.toLowerCase();
+        if (lower.includes('dopost')) {
+          throw new AppError(
+            502,
+            'OTP_DELIVERY_FAILED',
+            'Google Apps Script signale : fonction doPost introuvable. Enregistrez le code dans script.google.com puis déployez une « Nouvelle version ».',
+          );
+        }
+        if (lower.includes('accounts.google.com') || lower.includes('servicelogin')) {
+          throw new AppError(
+            502,
+            'OTP_DELIVERY_FAILED',
+            'Google Apps Script bloque l’accès anonyme : dans Déployer → Gérer les déploiements, réglez « Qui a accès » sur « Tout le monde ».',
+          );
+        }
+        throw new AppError(
+          502,
+          'OTP_DELIVERY_FAILED',
+          'Google Apps Script n’a pas renvoyé la confirmation JSON attendue ({ ok: true }). Vérifiez le script, autorisez MailApp et publiez une Nouvelle version.',
+        );
       }
     }
   }

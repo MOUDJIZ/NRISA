@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import { AdminApiError, type AdminAuthClient, type AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminSettingHistoryEntry,
   AdminSettingRecord,
@@ -14,7 +15,7 @@ import type {
 
 function makeSuperAdminSession(): AdminAuthSession {
   return {
-    accessToken: 'admin-jwt-105-super',
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -130,7 +131,7 @@ describe('Historique, date d’effet et retour en arrière Admin UI (Étape 10.5
 
   it('planifie une date d’effet future, affiche le bandeau planifié, liste l’historique et exécute un rollback avec 2FA', async () => {
     const session = makeSuperAdminSession();
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    window.sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const records = makeDefaultSettings();
     const commHistory: AdminSettingHistoryEntry[] = [

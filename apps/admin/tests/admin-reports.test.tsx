@@ -4,9 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import {
   AdminApiError,
+  saveStoredAdminSession,
   type AdminAuthClient,
   type AdminAuthSession,
 } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminDocumentItem,
   AdminDocumentsClient,
@@ -85,7 +87,7 @@ describe('Admin Signalements et Retrait de documents UI (Étape 4.5)', () => {
 
   it('permet au modérateur de retirer un document depuis Documents et de résoudre un signalement avec retrait', async () => {
     const session = makeSession('moderator');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
     const authClient = makeAuthClient(session);
 
     const docItem: AdminDocumentItem = {
@@ -273,7 +275,7 @@ describe('Admin Signalements et Retrait de documents UI (Étape 4.5)', () => {
       decisionSubmit.click();
     });
 
-    expect(resolveMock).toHaveBeenCalledWith('admin-jwt-reports-45', 'rep_1', {
+    expect(resolveMock).toHaveBeenCalledWith(COOKIE_SESSION_TOKEN, 'rep_1', {
       note: 'Retrait confirmé suite à plagiat',
       withdrawDocument: true,
     });
@@ -281,7 +283,7 @@ describe('Admin Signalements et Retrait de documents UI (Étape 4.5)', () => {
 
   it('bloque le panneau Signalements pour le rôle finance', async () => {
     const session = makeSession('finance');
-    window.sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    saveStoredAdminSession(session);
     const authClient = makeAuthClient(session);
 
     const reportsClient: AdminReportsClient = {

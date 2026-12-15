@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type DocumentValidationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
@@ -88,7 +89,7 @@ export class HttpAdminDocumentsClient implements AdminDocumentsClient {
   ): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await adminFetch(`${this.baseUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -121,7 +122,7 @@ export class HttpAdminDocumentsClient implements AdminDocumentsClient {
   private async requestBlob(path: string, accessToken: string, fallbackError: string): Promise<Blob> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await adminFetch(`${this.baseUrl}${path}`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${accessToken}` },
       });

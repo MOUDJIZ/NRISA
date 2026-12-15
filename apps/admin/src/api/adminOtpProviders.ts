@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type OtpChannel = 'email' | 'sms';
@@ -131,7 +132,7 @@ export class HttpAdminOtpProvidersClient implements AdminOtpProvidersClient {
     accessToken: string,
     init: RequestInit = {},
   ): Promise<T> {
-    const res = await fetch(`${this.baseUrl.replace(/\/+$/, '')}${path}`, {
+    const res = await adminFetch(`${this.baseUrl.replace(/\/+$/, '')}${path}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${accessToken}`,

@@ -3,6 +3,7 @@ import type { AdminInternalRole, AppContext, EnvBindings } from '../types/env';
 import { AppError } from '../lib/errors';
 import {
   DUMMY_PASSWORD_HASH,
+  generateOpaqueToken,
   signAccessToken,
   verifyAccessToken,
   verifyPassword,
@@ -37,6 +38,9 @@ import {
 } from '../lib/validation';
 import {
   assertCloudflareAccessIfRequired,
+  buildAdminCsrfCookieHeader,
+  buildAdminSessionCookieHeader,
+  clearAdminCookiesHeaders,
   DEFAULT_ADMIN_REAUTH_MAX_AGE_SECONDS,
   isValidAdminInternalRole,
   parseAdminRoles,
@@ -259,7 +263,7 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       throw new AppError(401, 'INVALID_CREDENTIALS', UNIFORM_ADMIN_LOGIN_ERROR);
     }
 
-    assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, user.email);
+    await assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, user.email);
 
     if (user.failed_login_attempts > 0 || user.locked_until !== null) {
       await c.env.DB.prepare(
@@ -416,7 +420,7 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       input.challengeToken,
       'enroll',
     );
-    assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, user.email);
+    await assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, user.email);
 
     if (!challenge.pending_secret_enc) {
       throw new AppError(400, 'INVALID_MFA_CHALLENGE', "Secret d'enrôlement introuvable.");
@@ -503,7 +507,19 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       targetId: user.id,
     });
 
-    return c.json(session);
+    const csrfToken = generateOpaqueToken();
+    c.header(
+      'Set-Cookie',
+      buildAdminSessionCookieHeader(c.env, session.accessToken, session.expiresIn),
+      { append: true },
+    );
+    c.header(
+      'Set-Cookie',
+      buildAdminCsrfCookieHeader(c.env, csrfToken, session.expiresIn),
+      { append: true },
+    );
+
+    return c.json({ ...session, csrfToken });
   });
 
   routes.post('/mfa/verify', async (c) => {
@@ -528,7 +544,7 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       input.challengeToken,
       'verify',
     );
-    assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, user.email);
+    await assertCloudflareAccessIfRequired(c.env, c.req.raw.headers, user.email);
 
     if (user.totp_enabled !== 1 || !user.totp_secret_enc) {
       throw new AppError(400, 'MFA_NOT_ENROLLED', 'Double authentification non configurée.');
@@ -609,7 +625,19 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       details: { internalRole: user.admin_internal_role },
     });
 
-    return c.json(session);
+    const csrfToken = generateOpaqueToken();
+    c.header(
+      'Set-Cookie',
+      buildAdminSessionCookieHeader(c.env, session.accessToken, session.expiresIn),
+      { append: true },
+    );
+    c.header(
+      'Set-Cookie',
+      buildAdminCsrfCookieHeader(c.env, csrfToken, session.expiresIn),
+      { append: true },
+    );
+
+    return c.json({ ...session, csrfToken });
   });
 
   routes.get('/me', requireAdminAuth, async (c) => {
@@ -751,6 +779,10 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       deviceInfo: c.req.header('user-agent') || null,
       details: { sessionId: adminUser.sessionId },
     });
+
+    const [clearSessionCookie, clearCsrfCookie] = clearAdminCookiesHeaders(c.env);
+    c.header('Set-Cookie', clearSessionCookie, { append: true });
+    c.header('Set-Cookie', clearCsrfCookie, { append: true });
 
     return c.json({ ok: true });
   });

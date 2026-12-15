@@ -1,3 +1,4 @@
+import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
 export type AdminRefundSourceType =
@@ -98,7 +99,7 @@ export class HttpAdminRefundsClient implements AdminRefundsClient {
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const query = qs.toString();
 
-    const res = await fetch(`${this.apiBase}/v1/admin/refunds${query ? `?${query}` : ''}`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/refunds${query ? `?${query}` : ''}`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
@@ -112,7 +113,7 @@ export class HttpAdminRefundsClient implements AdminRefundsClient {
     accessToken: string,
     payload: IssueAdminRefundPayload,
   ): Promise<{ refund: AdminRefundItem; duplicate: boolean; balanceAfter: number }> {
-    const res = await fetch(`${this.apiBase}/v1/admin/refunds`, {
+    const res = await adminFetch(`${this.apiBase}/v1/admin/refunds`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

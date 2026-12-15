@@ -91,6 +91,21 @@ export const wafAndPayloadGuardMiddleware: MiddlewareHandler<AppContext> = async
   await next();
 };
 
+function isLocalDevOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      parsed.pathname === '/' &&
+      !parsed.search &&
+      !parsed.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const strictCorsMiddleware: MiddlewareHandler<AppContext> = async (c, next) => {
   const rawOrigins = c.env.CORS_ALLOWED_ORIGINS || '';
   const allowedOrigins = rawOrigins
@@ -103,7 +118,7 @@ export const strictCorsMiddleware: MiddlewareHandler<AppContext> = async (c, nex
     origin: (origin) => {
       if (!origin) return '';
       if (allowedOrigins.includes(origin)) return origin;
-      if (isLocalDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      if (isLocalDev && isLocalDevOrigin(origin)) {
         return origin;
       }
       return '';
@@ -115,6 +130,7 @@ export const strictCorsMiddleware: MiddlewareHandler<AppContext> = async (c, nex
       'Idempotency-Key',
       'X-Request-Id',
       'X-Device-Id',
+      'X-CSRF-Token',
       'CF-Turnstile-Response',
     ],
     exposeHeaders: ['X-Request-Id'],

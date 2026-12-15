@@ -3,13 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import type { AdminAuthClient, AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type { AdminTeamClient } from '../src/api/adminTeam';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 function makeSession(internalRole: 'super_admin' | 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: `admin-jwt-96-${internalRole}`,
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -162,7 +163,7 @@ describe('Panneau Admin Équipe & Rôles Internes UI (Étape 9.6)', () => {
 
   it('refuse l’accès Équipe & Rôles aux rôles modérateur et finance', async () => {
     const modSession = makeSession('moderator');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(modSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(modSession));
     const teamClient = makeTeamClient();
 
     await act(async () => {
@@ -183,7 +184,7 @@ describe('Panneau Admin Équipe & Rôles Internes UI (Étape 9.6)', () => {
 
   it('permet au Super-admin d’afficher la matrice et de modifier les droits fins d’un modérateur', async () => {
     const superSession = makeSession('super_admin');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(superSession));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(superSession));
     const teamClient = makeTeamClient();
 
     await act(async () => {

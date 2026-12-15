@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App';
 import { type AdminAuthClient, type AdminAuthSession } from '../src/api/adminAuth';
+import { COOKIE_SESSION_TOKEN } from '../src/api/adminHttp';
 import type {
   AdminRefundItem,
   AdminRefundsClient,
@@ -13,7 +14,7 @@ import type {
 
 function makeSession(internalRole: 'moderator' | 'finance'): AdminAuthSession {
   return {
-    accessToken: 'admin-jwt-refunds-57',
+    accessToken: COOKIE_SESSION_TOKEN,
     expiresIn: 7200,
     sessionExpiresAt: new Date(Date.now() + 7200_000).toISOString(),
     inactivityTimeoutSeconds: 900,
@@ -94,7 +95,7 @@ describe('Panneau Admin — Remboursements Finance (Étape 5.7)', () => {
 
   it('refuse l’accès aux remboursements au rôle modérateur', async () => {
     const session = makeSession('moderator');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const refundsClient: AdminRefundsClient = {
       list: vi.fn(),
@@ -120,7 +121,7 @@ describe('Panneau Admin — Remboursements Finance (Étape 5.7)', () => {
 
   it('permet au rôle Finance d’émettre un remboursement dans le portefeuille client', async () => {
     const session = makeSession('finance');
-    sessionStorage.setItem('nrisa_admin_session_v1', JSON.stringify(session));
+    sessionStorage.setItem('nrisa_admin_session_meta_v2', JSON.stringify(session));
 
     const refundItem: AdminRefundItem = {
       id: 'rfd_1',

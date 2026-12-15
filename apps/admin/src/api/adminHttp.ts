@@ -1,0 +1,63 @@
+export const COOKIE_SESSION_TOKEN = '__cookie_session__';
+const CSRF_COOKIE_NAME = 'nrisa_admin_csrf';
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+let memoryCsrfToken: string | null = null;
+
+export function setAdminCsrfToken(token: string | null): void {
+  memoryCsrfToken = token && token.trim().length > 0 ? token.trim() : null;
+}
+
+export function readAdminCsrfToken(): string | null {
+  if (typeof document !== 'undefined' && typeof document.cookie === 'string') {
+    for (const part of document.cookie.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq <= 0) continue;
+      const name = part.slice(0, eq).trim();
+      if (name === CSRF_COOKIE_NAME) {
+        const raw = part.slice(eq + 1).trim();
+        if (raw) {
+          try {
+            return decodeURIComponent(raw);
+          } catch {
+            return raw;
+          }
+        }
+      }
+    }
+  }
+  return memoryCsrfToken;
+}
+
+/**
+ * Wrapper fetch sécurisé pour l'interface Admin :
+ * - Envoie systématiquement `credentials: 'include'` pour transmettre le cookie HttpOnly `nrisa_admin_session`.
+ * - Supprime tout en-tête Authorization factice (`__cookie_session__`) afin de ne jamais exposer de JWT côté JS.
+ * - Ajoute automatiquement `X-CSRF-Token` sur les requêtes modificatrices (POST, PUT, PATCH, DELETE).
+ */
+export function adminFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const headers = new Headers(init.headers);
+
+  const authHeader = headers.get('Authorization')?.trim() ?? '';
+  if (
+    authHeader === `Bearer ${COOKIE_SESSION_TOKEN}` ||
+    authHeader === 'Bearer' ||
+    authHeader === 'Bearer '
+  ) {
+    headers.delete('Authorization');
+  }
+
+  if (MUTATING_METHODS.has(method) && !headers.has('X-CSRF-Token')) {
+    const csrf = readAdminCsrfToken();
+    if (csrf) {
+      headers.set('X-CSRF-Token', csrf);
+    }
+  }
+
+  return fetch(input, {
+    ...init,
+    credentials: 'include',
+    headers,
+  });
+}
