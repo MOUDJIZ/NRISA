@@ -80,7 +80,7 @@
       "position": [940, 300],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const crypto = require('node:crypto');\nconst zlib = require('node:zlib');\n\nconst keyMaterial = process.env.BACKUP_ENCRYPTION_KEY || '';\nif (!keyMaterial || keyMaterial.length < 32) {\n  return { json: { ok: false, error: 'BACKUP_ENCRYPTION_KEY manquante ou trop courte (32+ car.).' } };\n}\n\nconst dumpText = typeof $input.item.json.data === 'string' ? $input.item.json.data : '';\nif (!dumpText || dumpText.length < 20) {\n  return { json: { ok: false, error: 'Dump SQL D1 vide ou échec export.' } };\n}\n\nconst compressed = zlib.gzipSync(Buffer.from(dumpText, 'utf8'), { level: 9 });\nconst key = crypto.createHash('sha256').update(`nrisa-d1-backup-v1:${keyMaterial}`).digest();\nconst iv = crypto.randomBytes(12);\nconst cipher = crypto.createCipheriv('aes-256-gcm', key, iv);\nconst ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);\nconst authTag = cipher.getAuthTag();\n\n// Format binaire : magic(6) + iv(12) + authTag(16) + ciphertext\nconst header = Buffer.from('NRBKP1', 'ascii');\nconst artifact = Buffer.concat([header, iv, authTag, ciphertext]);\nconst sha256 = crypto.createHash('sha256').update(artifact).digest('hex');\nconst dateStamp = new Date().toISOString().replace(/[:.]/g, '-');\nconst fileName = `nrisa-d1-prod-${dateStamp}.sql.gz.aes256gcm`;\n\nreturn {\n  json: {\n    ok: true,\n    fileName,\n    sizeBytes: artifact.length,\n    sha256,\n    encryptedBase64: artifact.toString('base64'),\n  },\n};\n"
+        "jsCode": "const crypto = require('node:crypto');\nconst zlib = require('node:zlib');\n\nconst keyMaterial = $env.BACKUP_ENCRYPTION_KEY || '';\nif (!keyMaterial || keyMaterial.length < 32) {\n  return { json: { ok: false, error: 'BACKUP_ENCRYPTION_KEY manquante ou trop courte (32+ car.).' } };\n}\n\nconst dumpText = typeof $input.item.json.data === 'string' ? $input.item.json.data : '';\nif (!dumpText || dumpText.length < 20) {\n  return { json: { ok: false, error: 'Dump SQL D1 vide ou échec export.' } };\n}\n\nconst compressed = zlib.gzipSync(Buffer.from(dumpText, 'utf8'), { level: 9 });\nconst key = crypto.createHash('sha256').update(`nrisa-d1-backup-v1:${keyMaterial}`).digest();\nconst iv = crypto.randomBytes(12);\nconst cipher = crypto.createCipheriv('aes-256-gcm', key, iv);\nconst ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);\nconst authTag = cipher.getAuthTag();\n\n// Format binaire : magic(6) + iv(12) + authTag(16) + ciphertext\nconst header = Buffer.from('NRBKP1', 'ascii');\nconst artifact = Buffer.concat([header, iv, authTag, ciphertext]);\nconst sha256 = crypto.createHash('sha256').update(artifact).digest('hex');\nconst dateStamp = new Date().toISOString().replace(/[:.]/g, '-');\nconst fileName = `nrisa-d1-prod-${dateStamp}.sql.gz.aes256gcm`;\n\nreturn {\n  json: {\n    ok: true,\n    fileName,\n    sizeBytes: artifact.length,\n    sha256,\n    encryptedBase64: artifact.toString('base64'),\n  },\n};\n"
       }
     },
     {
@@ -101,7 +101,8 @@
           ]
         },
         "sendBody": true,
-        "specifyBody": "string",
+        "contentType": "raw",
+        "rawContentType": "application/octet-stream",
         "body": "={{ $json.encryptedBase64 }}",
         "options": {
           "timeout": 60000
