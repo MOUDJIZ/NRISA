@@ -534,6 +534,12 @@ export interface AdminReauthInput {
   totpCode?: string;
 }
 
+export interface AdminChangePasswordInput {
+  currentPassword: string;
+  newPassword: string;
+  totpCode?: string;
+}
+
 export function validateAdminLoginPayload(body: unknown): AdminLoginInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Corps de requête invalide.');
@@ -623,4 +629,45 @@ export function validateAdminReauthPayload(body: unknown): AdminReauthInput {
     'VALIDATION_ERROR',
     'Veuillez confirmer votre mot de passe ou saisir un code 2FA à 6 chiffres.',
   );
+}
+
+const ALLOWED_ADMIN_CHANGE_PASSWORD_KEYS = new Set([
+  'currentPassword',
+  'newPassword',
+  'totpCode',
+]);
+
+export function validateAdminChangePasswordPayload(body: unknown): AdminChangePasswordInput {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Corps de requête invalide.');
+  }
+
+  const record = body as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!ALLOWED_ADMIN_CHANGE_PASSWORD_KEYS.has(key)) {
+      throw new AppError(400, 'VALIDATION_ERROR', `Propriété inattendue : ${key}.`);
+    }
+  }
+
+  const base = validateChangePasswordPayload({
+    currentPassword: record.currentPassword,
+    newPassword: record.newPassword,
+  });
+
+  const rawTotp = record.totpCode;
+  if (rawTotp !== undefined && rawTotp !== null && rawTotp !== '') {
+    if (typeof rawTotp !== 'string' || !SIX_DIGIT_OTP_REGEX.test(rawTotp.trim())) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Veuillez saisir un code 2FA à 6 chiffres valide.',
+      );
+    }
+    return {
+      ...base,
+      totpCode: rawTotp.trim(),
+    };
+  }
+
+  return base;
 }

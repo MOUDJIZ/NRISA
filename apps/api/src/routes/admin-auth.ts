@@ -4,6 +4,7 @@ import { AppError } from '../lib/errors';
 import {
   DUMMY_PASSWORD_HASH,
   generateOpaqueToken,
+  hashPassword,
   signAccessToken,
   verifyAccessToken,
   verifyPassword,
@@ -32,6 +33,7 @@ import {
   type TurnstileVerifier,
 } from '../lib/turnstile';
 import {
+  validateAdminChangePasswordPayload,
   validateAdminLoginPayload,
   validateAdminMfaCodePayload,
   validateAdminReauthPayload,
@@ -762,6 +764,146 @@ export function createAdminAuthRoutes(options: AdminAuthRoutesOptions = {}) {
       ok: true,
       lastReauthAt: nowIso,
       reauthMaxAgeSeconds: DEFAULT_ADMIN_REAUTH_MAX_AGE_SECONDS,
+    });
+  });
+
+  routes.post('/password/change', requireAdminAuth, async (c) => {
+    const adminUser = c.get('adminUser')!;
+    const rawBody = await parseJsonBody(c.req.raw);
+    const input = validateAdminChangePasswordPayload(rawBody);
+    const ipAddress =
+      c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || null;
+    const userAgent = c.req.header('user-agent') || null;
+
+    const rateKeys = await buildAuthRateLimitKeys({
+      scope: 'password_change',
+      ipAddress,
+      userId: adminUser.id,
+    });
+    const rateCheck = await checkRateLimitBuckets(c.env.DB, rateKeys, LOGIN_SCOPE_POLICY);
+    if (!rateCheck.allowed) {
+      assertRateLimitAllowed(rateCheck);
+    }
+
+    const user = await c.env.DB.prepare(
+      'SELECT password_hash, totp_secret_enc, totp_enabled, totp_last_step FROM users WHERE id = ? LIMIT 1',
+    )
+      .bind(adminUser.id)
+      .first<Pick<AdminUserRow, 'password_hash' | 'totp_secret_enc' | 'totp_enabled' | 'totp_last_step'>>();
+
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Compte administrateur introuvable.');
+    }
+
+    const currentPasswordOk = await verifyPassword(input.currentPassword, user.password_hash);
+    if (!currentPasswordOk) {
+      await recordRateLimitHit(c.env.DB, rateKeys, LOGIN_SCOPE_POLICY);
+      await recordSecurityEvent(c.env.DB, {
+        userId: adminUser.id,
+        eventType: 'admin_password_change_failed',
+        ipAddress,
+        deviceInfo: userAgent,
+        details: { reason: 'invalid_current_password' },
+      });
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Mot de passe actuel incorrect.');
+    }
+
+    let matchedTotpStep: number | undefined;
+    if (user.totp_enabled === 1) {
+      if (!input.totpCode) {
+        throw new AppError(
+          400,
+          'TOTP_REQUIRED',
+          'Veuillez saisir le code 2FA à 6 chiffres pour confirmer le changement de mot de passe.',
+        );
+      }
+      if (!user.totp_secret_enc) {
+        throw new AppError(500, 'SERVER_MISCONFIGURED', 'Impossible de lire le secret 2FA.');
+      }
+      const secretBase32 = await decryptTotpSecret(
+        user.totp_secret_enc,
+        resolveTotpEncryptionKey(c.env),
+      );
+      if (!secretBase32) {
+        throw new AppError(500, 'SERVER_MISCONFIGURED', 'Impossible de lire le secret 2FA.');
+      }
+      const verification = await verifyTotpCode({
+        secretBase32,
+        code: input.totpCode,
+        lastUsedStep: user.totp_last_step,
+      });
+      if (!verification.valid || verification.matchedStep === undefined) {
+        await recordRateLimitHit(c.env.DB, rateKeys, LOGIN_SCOPE_POLICY);
+        await recordSecurityEvent(c.env.DB, {
+          userId: adminUser.id,
+          eventType: 'admin_password_change_failed',
+          ipAddress,
+          deviceInfo: userAgent,
+          details: { reason: 'invalid_totp' },
+        });
+        throw new AppError(401, 'INVALID_TOTP', 'Code de double authentification invalide.');
+      }
+      matchedTotpStep = verification.matchedStep;
+    }
+
+    const newPasswordHash = await hashPassword(input.newPassword);
+    const nowIso = new Date().toISOString();
+
+    await c.env.DB.prepare(
+      `UPDATE users
+       SET password_hash = ?,
+           totp_last_step = COALESCE(?, totp_last_step),
+           failed_login_attempts = 0,
+           locked_until = NULL,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(newPasswordHash, matchedTotpStep ?? null, adminUser.id)
+      .run();
+
+    const revokeOthers = await c.env.DB.prepare(
+      'UPDATE admin_sessions SET revoked_at = ? WHERE user_id = ? AND id != ? AND revoked_at IS NULL',
+    )
+      .bind(nowIso, adminUser.id, adminUser.sessionId)
+      .run();
+
+    await c.env.DB.prepare(
+      'UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+    )
+      .bind(nowIso, adminUser.id)
+      .run();
+
+    await c.env.DB.prepare('UPDATE admin_sessions SET last_reauth_at = ? WHERE id = ?')
+      .bind(nowIso, adminUser.sessionId)
+      .run();
+
+    await clearRateLimitBuckets(c.env.DB, rateKeys);
+
+    const revokedOtherSessions = revokeOthers.meta?.changes ?? 0;
+
+    await recordSecurityEvent(c.env.DB, {
+      userId: adminUser.id,
+      eventType: 'admin_password_changed',
+      ipAddress,
+      deviceInfo: userAgent,
+      details: {
+        sessionId: adminUser.sessionId,
+        revokedOtherSessions,
+      },
+    });
+
+    await recordAdminAuditLog(c.env.DB, {
+      adminId: adminUser.id,
+      action: 'admin.password_changed',
+      targetType: 'admin_account',
+      targetId: adminUser.id,
+      details: { revokedOtherSessions },
+    });
+
+    return c.json({
+      ok: true,
+      revokedOtherSessions,
+      lastReauthAt: nowIso,
     });
   });
 

@@ -48,6 +48,12 @@ export interface AdminReauthResponse {
   reauthMaxAgeSeconds: number;
 }
 
+export interface AdminChangePasswordResponse {
+  ok: boolean;
+  revokedOtherSessions: number;
+  lastReauthAt: string;
+}
+
 export class AdminApiError extends Error {
   constructor(
     public readonly code: string,
@@ -68,6 +74,10 @@ export interface AdminAuthClient {
     accessToken: string,
     params: { password?: string; totpCode?: string },
   ): Promise<AdminReauthResponse>;
+  changePassword?(
+    accessToken: string,
+    params: { currentPassword: string; newPassword: string; totpCode?: string },
+  ): Promise<AdminChangePasswordResponse>;
   logout(accessToken: string): Promise<void>;
 }
 
@@ -228,6 +238,20 @@ export class HttpAdminAuthClient implements AdminAuthClient {
       accessToken,
       body: params,
     });
+  }
+
+  changePassword(
+    accessToken: string,
+    params: { currentPassword: string; newPassword: string; totpCode?: string },
+  ): Promise<AdminChangePasswordResponse> {
+    return this.requestJson<AdminChangePasswordResponse>(
+      'POST',
+      '/v1/admin/auth/password/change',
+      {
+        accessToken,
+        body: params,
+      },
+    );
   }
 
   async logout(accessToken: string): Promise<void> {

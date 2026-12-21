@@ -390,6 +390,7 @@ export const ROUTE_ACCESS_MANIFEST: readonly RoutePolicyEntry[] = [
   { method: 'POST', path: '/v1/admin/auth/mfa/verify', policy: 'admin_public_auth' },
   { method: 'GET', path: '/v1/admin/auth/me', policy: 'admin_authenticated' },
   { method: 'POST', path: '/v1/admin/auth/reauth', policy: 'admin_authenticated' },
+  { method: 'POST', path: '/v1/admin/auth/password/change', policy: 'admin_authenticated' },
   { method: 'POST', path: '/v1/admin/auth/logout', policy: 'admin_authenticated' },
   {
     method: 'GET',

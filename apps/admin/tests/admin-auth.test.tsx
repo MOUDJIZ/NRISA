@@ -20,6 +20,7 @@ class FakeAdminAuthClient implements AdminAuthClient {
   public verifyMfaMock = vi.fn<AdminAuthClient['verifyMfa']>();
   public meMock = vi.fn<AdminAuthClient['me']>();
   public reauthMock = vi.fn<AdminAuthClient['reauth']>();
+  public changePasswordMock = vi.fn<NonNullable<AdminAuthClient['changePassword']>>();
   public logoutMock = vi.fn<AdminAuthClient['logout']>();
 
   login(params: { identifier: string; password: string }): Promise<AdminLoginChallenge> {
@@ -39,6 +40,12 @@ class FakeAdminAuthClient implements AdminAuthClient {
     params: { password?: string; totpCode?: string },
   ): Promise<AdminReauthResponse> {
     return this.reauthMock(accessToken, params);
+  }
+  changePassword(
+    accessToken: string,
+    params: { currentPassword: string; newPassword: string; totpCode?: string },
+  ) {
+    return this.changePasswordMock(accessToken, params);
   }
   logout(accessToken: string): Promise<void> {
     return this.logoutMock(accessToken);
@@ -273,5 +280,79 @@ describe('Admin Auth Web 2FA & Sessions courtes (Étape 1.7)', () => {
 
     expect(container.textContent).toContain('Connexion administrateur');
     expect(container.textContent).toContain('Déconnexion automatique après inactivité.');
+  });
+
+  it("permet de changer le mot de passe administrateur via la modale dédiée", async () => {
+    const client = new FakeAdminAuthClient();
+    const session: AdminAuthSession = {
+      accessToken: 'admin-short-token',
+      expiresIn: 600,
+      sessionExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+      inactivityTimeoutSeconds: 900,
+      lastReauthAt: new Date().toISOString(),
+      reauthMaxAgeSeconds: 300,
+      user: {
+        id: 'adm_1',
+        email: 'admin@nrisa.bf',
+        fullName: 'Super Admin',
+        internalRole: 'super_admin',
+        totpEnabled: true,
+      },
+    };
+    saveStoredAdminSession(session);
+    client.meMock.mockResolvedValue({
+      user: session.user,
+      session: {
+        id: 'sess_1',
+        expiresAt: session.sessionExpiresAt,
+        lastActivityAt: new Date().toISOString(),
+        lastReauthAt: session.lastReauthAt,
+        inactivityTimeoutSeconds: 900,
+        reauthMaxAgeSeconds: 300,
+      },
+    });
+    client.changePasswordMock.mockResolvedValue({
+      ok: true,
+      revokedOtherSessions: 2,
+      lastReauthAt: new Date().toISOString(),
+    });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+
+    await act(async () => {
+      root.render(<App authClient={client} />);
+    });
+
+    const openBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Changer mon mot de passe'),
+    );
+    expect(openBtn).toBeTruthy();
+
+    await act(async () => {
+      openBtn!.click();
+    });
+
+    const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('form input:not([type="checkbox"])'));
+    expect(inputs.length).toBe(4);
+    await act(async () => {
+      await setInputValue(inputs[0]!, 'AncienPass#2026');
+      await setInputValue(inputs[1]!, 'NouveauPass#2027!');
+      await setInputValue(inputs[2]!, 'NouveauPass#2027!');
+      await setInputValue(inputs[3]!, '654321');
+    });
+
+    const submitBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Enregistrer le mot de passe'),
+    );
+    expect(submitBtn).toBeTruthy();
+    await act(async () => {
+      submitBtn!.click();
+    });
+
+    expect(client.changePasswordMock).toHaveBeenCalledWith('__cookie_session__', {
+      currentPassword: 'AncienPass#2026',
+      newPassword: 'NouveauPass#2027!',
+      totpCode: '654321',
+    });
+    expect(container.textContent).toContain('Mot de passe administrateur modifié avec succès');
   });
 });

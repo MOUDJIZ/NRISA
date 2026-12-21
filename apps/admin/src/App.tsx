@@ -122,6 +122,7 @@ import {
   HttpAdminWithdrawalsClient,
   type AdminWithdrawalsClient,
 } from './api/adminWithdrawals';
+import { AdminChangePasswordModal } from './components/AdminChangePasswordModal';
 import { AdminLoginScreen } from './components/AdminLoginScreen';
 import { AdminReauthModal } from './components/AdminReauthModal';
 import { AdminSettingsCenterPanel } from './components/AdminSettingsCenterPanel';
@@ -357,6 +358,8 @@ export function App({
   const [restoringSession, setRestoringSession] = useState(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [showReauthModal, setShowReauthModal] = useState(false);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [passwordChangeNotice, setPasswordChangeNotice] = useState<string | null>(null);
   const pendingReauthActionRef = useRef<(() => void) | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
 
@@ -608,6 +611,20 @@ export function App({
             </GroupedList>
 
             <GroupedList title="Sécurité de session administrateur">
+              {passwordChangeNotice && (
+                <div
+                  role="status"
+                  style={{
+                    padding: '12px 16px',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: 'var(--color-success, #1a7f37)',
+                    background: 'rgba(52, 199, 89, 0.12)',
+                  }}
+                >
+                  {passwordChangeNotice}
+                </div>
+              )}
               <GroupedRow label="Double authentification (2FA)" value="Active (TOTP)" />
               <GroupedRow
                 label="Délai d'inactivité"
@@ -626,6 +643,21 @@ export function App({
                     onClick={() => setShowReauthModal(true)}
                   >
                     Confirmer mon identité
+                  </HigButton>
+                }
+              />
+              <GroupedRow
+                label="Mot de passe du compte"
+                value={
+                  <HigButton
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setPasswordChangeNotice(null);
+                      setShowChangePasswordModal(true);
+                    }}
+                  >
+                    Changer mon mot de passe
                   </HigButton>
                 }
               />
@@ -908,6 +940,29 @@ export function App({
             pendingReauthActionRef.current = null;
             setShowReauthModal(false);
           }}
+        />
+      )}
+
+      {showChangePasswordModal && (
+        <AdminChangePasswordModal
+          authClient={authClient}
+          accessToken={session.accessToken}
+          totpEnabled={session.user.totpEnabled}
+          onSuccess={({ revokedOtherSessions, lastReauthAt }) => {
+            const updated: AdminAuthSession = {
+              ...session,
+              lastReauthAt,
+            };
+            saveStoredAdminSession(updated);
+            setSession(updated);
+            setShowChangePasswordModal(false);
+            setPasswordChangeNotice(
+              revokedOtherSessions > 0
+                ? `Mot de passe administrateur modifié avec succès (${revokedOtherSessions} autre(s) session(s) révoquée(s)).`
+                : 'Mot de passe administrateur modifié avec succès.',
+            );
+          }}
+          onCancel={() => setShowChangePasswordModal(false)}
         />
       )}
     </div>

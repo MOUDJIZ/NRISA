@@ -668,4 +668,185 @@ describe('API Auth Admin 2FA & Sessions courtes — Étape 1.7', () => {
     );
     expect(rateBlocked.status).toBe(429);
   }, 30_000);
+
+  it('permet à un admin authentifié de changer son mot de passe avec 2FA et révoque ses autres sessions', async () => {
+    const secret = generateTotpSecret();
+    const enc = await encryptTotpSecret(secret, 'test-nrisa-totp-secret-minimum-32-chars');
+    await db
+      .prepare('UPDATE users SET totp_secret_enc = ?, totp_enabled = 1 WHERE id = ?')
+      .bind(enc, 'adm_1')
+      .run();
+
+    // Connexion session 1
+    const login1 = await app.request(
+      '/v1/admin/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '102.176.60.1' },
+        body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NrisaAdmin#2026!' }),
+      },
+      createEnv(),
+    );
+    expect(login1.status).toBe(200);
+    const ch1 = (await login1.json()) as { challengeToken: string };
+    const baseStep = Math.floor(Date.now() / 1000 / 30);
+    const code1 = await computeTotpCode(secret, baseStep - 1);
+    const mfa1 = await app.request(
+      '/v1/admin/auth/mfa/verify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '102.176.60.1' },
+        body: JSON.stringify({ challengeToken: ch1.challengeToken, code: code1 }),
+      },
+      createEnv(),
+    );
+    expect(mfa1.status).toBe(200);
+    const sess1 = (await mfa1.json()) as { accessToken: string };
+
+    // Connexion session 2 (autre appareil)
+    const login2 = await app.request(
+      '/v1/admin/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '102.176.60.2' },
+        body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NrisaAdmin#2026!' }),
+      },
+      createEnv(),
+    );
+    expect(login2.status).toBe(200);
+    const ch2 = (await login2.json()) as { challengeToken: string };
+    const code2 = await computeTotpCode(secret, baseStep);
+    const mfa2 = await app.request(
+      '/v1/admin/auth/mfa/verify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '102.176.60.2' },
+        body: JSON.stringify({ challengeToken: ch2.challengeToken, code: code2 }),
+      },
+      createEnv(),
+    );
+    expect(mfa2.status).toBe(200);
+    const sess2 = (await mfa2.json()) as { accessToken: string };
+
+    // Rejette propriété inattendue (validation stricte)
+    const extraPropRes = await app.request(
+      '/v1/admin/auth/password/change',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sess2.accessToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: 'NrisaAdmin#2026!',
+          newPassword: 'NouveauAdmin#2027!',
+          totpCode: '123456',
+          role: 'super_admin',
+        }),
+      },
+      createEnv(),
+    );
+    expect(extraPropRes.status).toBe(400);
+
+    // Rejette mauvais mot de passe actuel -> 401
+    const badCurrentRes = await app.request(
+      '/v1/admin/auth/password/change',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sess2.accessToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: 'WrongPassword#2026!',
+          newPassword: 'NouveauAdmin#2027!',
+          totpCode: '000000',
+        }),
+      },
+      createEnv(),
+    );
+    expect(badCurrentRes.status).toBe(401);
+
+    // Rejette absence de code 2FA quand 2FA active -> 400 TOTP_REQUIRED
+    const missingTotpRes = await app.request(
+      '/v1/admin/auth/password/change',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sess2.accessToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: 'NrisaAdmin#2026!',
+          newPassword: 'NouveauAdmin#2027!',
+        }),
+      },
+      createEnv(),
+    );
+    expect(missingTotpRes.status).toBe(400);
+
+    // Changement valide avec code TOTP étape suivante -> 200 et révocation session 1
+    const code3 = await computeTotpCode(secret, baseStep + 1);
+    const changeOkRes = await app.request(
+      '/v1/admin/auth/password/change',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sess2.accessToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: 'NrisaAdmin#2026!',
+          newPassword: 'NouveauAdmin#2027!',
+          totpCode: code3,
+        }),
+      },
+      createEnv(),
+    );
+    expect(changeOkRes.status).toBe(200);
+    const changeData = (await changeOkRes.json()) as {
+      ok: boolean;
+      revokedOtherSessions: number;
+    };
+    expect(changeData.ok).toBe(true);
+    expect(changeData.revokedOtherSessions).toBe(1);
+
+    // Session 1 révoquée -> 401, Session 2 toujours active -> 200
+    const s1Me = await app.request(
+      '/v1/admin/auth/me',
+      { method: 'GET', headers: { Authorization: `Bearer ${sess1.accessToken}` } },
+      createEnv(),
+    );
+    expect(s1Me.status).toBe(401);
+
+    const s2Me = await app.request(
+      '/v1/admin/auth/me',
+      { method: 'GET', headers: { Authorization: `Bearer ${sess2.accessToken}` } },
+      createEnv(),
+    );
+    expect(s2Me.status).toBe(200);
+
+    // Ancien mot de passe refusé, nouveau mot de passe accepté
+    const oldLogin = await app.request(
+      '/v1/admin/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '102.176.60.3' },
+        body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NrisaAdmin#2026!' }),
+      },
+      createEnv(),
+    );
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await app.request(
+      '/v1/admin/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '102.176.60.3' },
+        body: JSON.stringify({ identifier: 'admin@nrisa.bf', password: 'NouveauAdmin#2027!' }),
+      },
+      createEnv(),
+    );
+    expect(newLogin.status).toBe(200);
+  }, 30_000);
 });
