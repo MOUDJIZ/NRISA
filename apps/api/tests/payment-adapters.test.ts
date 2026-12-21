@@ -453,5 +453,92 @@ describe('Phase 1 — Adaptateurs paiements réels (FedaPay, PayDunya, LigdiCash
       env,
     );
     expect(forgedRes.status).toBe(401);
+
+    // Événement FedaPay signé non terminal (transaction.created / pending) -> 200 ignored (pas de faux 401)
+    const pendingBody = JSON.stringify({
+      name: 'transaction.created',
+      entity: {
+        id: 55502,
+        reference: 'feda_ref_live_pending',
+        status: 'pending',
+        amount: 1015,
+        currency: { iso: 'XOF' },
+      },
+    });
+    const pendingSig = await computeHmacHex('SHA-256', fedaWebhookSecret, `${ts}.${pendingBody}`);
+    const pendingRes = await app.fetch(
+      new Request('http://localhost/v1/webhooks/payments/fedapay', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-FEDAPAY-SIGNATURE': `t=${ts},s=${pendingSig}`,
+        },
+        body: pendingBody,
+      }),
+      env,
+    );
+    expect(pendingRes.status).toBe(200);
+    const pendingJson = (await pendingRes.json()) as { status: string };
+    expect(pendingJson.status).toBe('ignored');
+
+    // Deux événements FedaPay sans body.id avec updated_at différent sur une même transaction refusée -> 200 (pas de 409)
+    await db
+      .prepare(
+        `INSERT INTO payment_transactions (
+           id, user_id, wallet_id, purpose, payment_method, provider_name, provider_reference,
+           country_code, currency, amount, fee_amount, total_charged, status, client_idempotency_key, expires_at
+         )
+         VALUES ('ptx_fp_2', 'usr_p1', 'wal_p1', 'wallet_topup', 'mobile_money', 'fedapay', 'feda_ref_live_2',
+                 'BF', 'XOF', 2000, 30, 2030, 'pending', 'idem_fp_2', ?)`,
+      )
+      .bind(new Date(Date.now() + 1800_000).toISOString())
+      .run();
+
+    const declinedBody1 = JSON.stringify({
+      name: 'transaction.declined',
+      entity: {
+        id: 55503,
+        reference: 'feda_ref_live_2',
+        status: 'declined',
+        amount: 2030,
+        currency: { iso: 'XOF' },
+        updated_at: '2026-12-21T12:00:00Z',
+      },
+    });
+    const declinedBody2 = JSON.stringify({
+      name: 'transaction.updated',
+      entity: {
+        id: 55503,
+        reference: 'feda_ref_live_2',
+        status: 'declined',
+        amount: 2030,
+        currency: { iso: 'XOF' },
+        updated_at: '2026-12-21T12:00:15Z',
+      },
+    });
+    const sigDeclined1 = await computeHmacHex('SHA-256', fedaWebhookSecret, `${ts}.${declinedBody1}`);
+    const sigDeclined2 = await computeHmacHex('SHA-256', fedaWebhookSecret, `${ts}.${declinedBody2}`);
+
+    const dec1 = await app.fetch(
+      new Request('http://localhost/v1/webhooks/payments/fedapay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FEDAPAY-SIGNATURE': `t=${ts},s=${sigDeclined1}` },
+        body: declinedBody1,
+      }),
+      env,
+    );
+    expect(dec1.status).toBe(200);
+    expect(((await dec1.json()) as { status: string }).status).toBe('processed');
+
+    const dec2 = await app.fetch(
+      new Request('http://localhost/v1/webhooks/payments/fedapay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FEDAPAY-SIGNATURE': `t=${ts},s=${sigDeclined2}` },
+        body: declinedBody2,
+      }),
+      env,
+    );
+    expect(dec2.status).toBe(200);
+    expect(((await dec2.json()) as { status: string }).status).toBe('duplicate');
   });
 });

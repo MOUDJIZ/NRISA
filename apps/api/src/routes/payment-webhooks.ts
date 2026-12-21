@@ -855,6 +855,14 @@ export function createPaymentWebhooksRoutes(options: PaymentWebhooksRoutesOption
       fetchImpl: options.fetchImpl,
     });
 
+    if (verified.valid && verified.ignored) {
+      return c.json({
+        received: true,
+        status: 'ignored',
+        reason: verified.reason ?? 'non_terminal_event',
+      });
+    }
+
     if (!verified.valid || !verified.event) {
       await recordSecurityEvent(c.env.DB, {
         userId: null,

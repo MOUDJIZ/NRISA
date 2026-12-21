@@ -27,6 +27,7 @@ export interface NormalizedProviderWebhookEvent {
 
 export interface ProviderWebhookVerificationResult {
   valid: boolean;
+  ignored?: boolean;
   reason?: string;
   event?: NormalizedProviderWebhookEvent;
 }
@@ -846,9 +847,19 @@ export async function parseAndVerifyProviderWebhook(params: {
       typeof currencyObj === 'string' ? currencyObj : currencyObj?.iso ?? 'XOF'
     ).toUpperCase();
 
-    if (!mappedType || !reference || !Number.isSafeInteger(amount) || amount <= 0) {
+    if (!mappedType) {
+      return {
+        valid: true,
+        ignored: true,
+        reason: `fedapay_non_terminal_event:${rawStatus || eventName || 'unknown'}`,
+      };
+    }
+
+    if (!reference || !Number.isSafeInteger(amount) || amount <= 0) {
       return { valid: false, reason: 'fedapay_incomplete_event' };
     }
+
+    const payloadFingerprint = (await computeSha512Hex(params.rawBody)).slice(0, 12);
 
     return {
       valid: true,
@@ -856,7 +867,7 @@ export async function parseAndVerifyProviderWebhook(params: {
         eventId:
           typeof body.id === 'string' || typeof body.id === 'number'
             ? `fedapay_evt_${String(body.id)}`
-            : `fedapay_${reference}_${mappedType}`,
+            : `fedapay_${reference}_${mappedType}_${payloadFingerprint}`,
         eventType: mappedType,
         providerName: 'fedapay',
         providerReference: reference,
