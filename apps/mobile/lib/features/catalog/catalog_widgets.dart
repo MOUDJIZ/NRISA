@@ -464,20 +464,17 @@ class CatalogDocumentCard extends StatelessWidget {
             Positioned(
               top: 4,
               right: 4,
-              child: Semantics(
-                button: true,
-                label: document.isFavorite
-                    ? 'Retirer ${document.title} des favoris'
-                    : 'Ajouter ${document.title} aux favoris',
-                child: CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
-                  onPressed: onToggleFavorite,
-                  child: Icon(
-                    document.isFavorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-                    size: 20,
-                    color: document.isFavorite ? danger : secondaryText,
-                  ),
+              child: CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
+                onPressed: onToggleFavorite,
+                child: Icon(
+                  document.isFavorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                  size: 20,
+                  color: document.isFavorite ? danger : secondaryText,
+                  semanticLabel: document.isFavorite
+                      ? 'Retirer ${document.title} des favoris'
+                      : 'Ajouter ${document.title} aux favoris',
                 ),
               ),
             ),

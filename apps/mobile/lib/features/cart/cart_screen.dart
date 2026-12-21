@@ -37,48 +37,45 @@ class CartHeaderButton extends StatelessWidget {
     final badgeBg = CupertinoDynamicColor.resolve(NrisaTheme.danger, context);
     final label = itemCount > 0 ? 'Panier ($itemCount articles)' : 'Panier';
 
-    return Semantics(
-      button: true,
-      label: label,
-      child: CupertinoButton(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
-        onPressed: onPressed,
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.center,
-          children: [
-            Icon(
-              CupertinoIcons.cart,
-              size: 22,
-              color: iconColor,
-            ),
-            if (itemCount > 0)
-              Positioned(
-                top: -5,
-                right: -8,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  alignment: Alignment.center,
-                  child: ExcludeSemantics(
-                    child: Text(
-                      itemCount > 99 ? '99+' : '$itemCount',
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: CupertinoColors.white,
-                      ),
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
+      onPressed: onPressed,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            CupertinoIcons.cart,
+            size: 22,
+            color: iconColor,
+            semanticLabel: label,
+          ),
+          if (itemCount > 0)
+            Positioned(
+              top: -5,
+              right: -8,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: ExcludeSemantics(
+                  child: Text(
+                    itemCount > 99 ? '99+' : '$itemCount',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: CupertinoColors.white,
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
