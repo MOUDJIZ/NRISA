@@ -1,0 +1,5 @@
+# Copier vers apps/mobile/android/key.properties (NE JAMAIS COMMITER key.properties ni *.jks)
+storePassword=remplacer_mot_de_passe_keystore
+keyPassword=remplacer_mot_de_passe_cle
+keyAlias=nrisa-upload
+storeFile=nrisa-upload-keystore.jks

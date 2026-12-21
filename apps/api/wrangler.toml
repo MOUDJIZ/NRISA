@@ -84,12 +84,12 @@ ENVIRONMENT = "production"
 DEFAULT_COUNTRY = "BF"
 DEFAULT_CURRENCY = "XOF"
 DEFAULT_LOCALE = "fr"
-CORS_ALLOWED_ORIGINS = "https://admin.nrisa.app"
+CORS_ALLOWED_ORIGINS = "https://nrisa-prod.pages.dev,https://admin.nrisa.app"
 
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "nrisa-db-production"
-database_id = "REPLACE_WITH_PRODUCTION_D1_ID"
+database_id = "d93e87a9-8c2d-4d64-b527-31fb90dec250"
 migrations_dir = "migrations"
 
 [[env.production.r2_buckets]]
@@ -98,7 +98,7 @@ bucket_name = "nrisa-docs-production"
 
 [[env.production.kv_namespaces]]
 binding = "SETTINGS_KV"
-id = "REPLACE_WITH_PRODUCTION_KV_ID"
+id = "9118b5f022f642aeb6919221202b0595"
 
 [[env.production.durable_objects.bindings]]
 name = "DELIVERY_TRACKER"
