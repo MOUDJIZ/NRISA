@@ -229,6 +229,7 @@ interface AppProps {
   subscriptionsClient?: AdminSubscriptionsClient;
   teamClient?: AdminTeamClient;
   settingsClient?: AdminSettingsClient;
+  turnstileSiteKey?: string;
 }
 
 export function App({
@@ -255,6 +256,7 @@ export function App({
   subscriptionsClient: customSubscriptionsClient,
   teamClient: customTeamClient,
   settingsClient: customSettingsClient,
+  turnstileSiteKey,
 }: AppProps = {}) {
   const authClient = useMemo(
     () => customAuthClient ?? new HttpAdminAuthClient(),
@@ -512,6 +514,7 @@ export function App({
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((prev) => !prev)}
         initialNotice={authNotice}
+        turnstileSiteKey={turnstileSiteKey}
         onAuthenticated={(newSession) => {
           saveStoredAdminSession(newSession);
           lastActivityRef.current = Date.now();

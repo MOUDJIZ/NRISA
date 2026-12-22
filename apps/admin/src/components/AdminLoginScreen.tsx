@@ -7,12 +7,14 @@ import {
   type AdminLoginChallenge,
 } from '../api/adminAuth';
 import { HigButton, HigTextField } from './HigComponents';
+import { TurnstileWidget } from './TurnstileWidget';
 
 interface AdminLoginScreenProps {
   authClient: AdminAuthClient;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   initialNotice?: string | null;
+  turnstileSiteKey?: string;
   onAuthenticated: (session: AdminAuthSession) => void;
 }
 
@@ -21,11 +23,19 @@ export function AdminLoginScreen({
   darkMode,
   onToggleDarkMode,
   initialNotice,
+  turnstileSiteKey,
   onAuthenticated,
 }: AdminLoginScreenProps) {
+  const effectiveTurnstileSiteKey = (
+    turnstileSiteKey ??
+    import.meta.env.VITE_TURNSTILE_SITE_KEY ??
+    ''
+  ).trim();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [totpCode, setTotpCode] = useState('');
   const [challenge, setChallenge] = useState<AdminLoginChallenge | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,16 +49,26 @@ export function AdminLoginScreen({
       return;
     }
 
+    if (effectiveTurnstileSiteKey && !turnstileToken) {
+      setError('Veuillez compléter la vérification de sécurité anti-bot avant de continuer.');
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
       const nextChallenge = await authClient.login({
         identifier: identifier.trim(),
         password,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
       setChallenge(nextChallenge);
       setTotpCode('');
     } catch (err) {
+      if (effectiveTurnstileSiteKey) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((prev) => prev + 1);
+      }
       setError(
         err instanceof AdminApiError ? err.message : 'Identifiant ou mot de passe incorrect.',
       );
@@ -170,6 +190,27 @@ export function AdminLoginScreen({
               </div>
             </div>
 
+            {effectiveTurnstileSiteKey && (
+              <TurnstileWidget
+                siteKey={effectiveTurnstileSiteKey}
+                darkMode={darkMode}
+                action="admin_login"
+                resetKey={turnstileResetKey}
+                onTokenChange={(token) => {
+                  setTurnstileToken(token);
+                  if (token) {
+                    setError((prev) =>
+                      prev ===
+                      'Veuillez compléter la vérification de sécurité anti-bot avant de continuer.'
+                        ? null
+                        : prev,
+                    );
+                  }
+                }}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
             <HigButton type="submit" disabled={busy} style={{ width: '100%' }}>
               <Lock size={16} aria-hidden="true" />
               <span>{busy ? 'Vérification…' : 'Continuer'}</span>
@@ -209,7 +250,28 @@ export function AdminLoginScreen({
             </div>
 
             <div style={{ display: 'grid', gap: 10 }}>
-              <HigButton type="submit" disabled={busy} style={{ width: '100%' }}>
+              {effectiveTurnstileSiteKey && (
+              <TurnstileWidget
+                siteKey={effectiveTurnstileSiteKey}
+                darkMode={darkMode}
+                action="admin_login"
+                resetKey={turnstileResetKey}
+                onTokenChange={(token) => {
+                  setTurnstileToken(token);
+                  if (token) {
+                    setError((prev) =>
+                      prev ===
+                      'Veuillez compléter la vérification de sécurité anti-bot avant de continuer.'
+                        ? null
+                        : prev,
+                    );
+                  }
+                }}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            <HigButton type="submit" disabled={busy} style={{ width: '100%' }}>
                 <KeyRound size={16} aria-hidden="true" />
                 <span>
                   {busy

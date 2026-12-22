@@ -23,7 +23,11 @@ class FakeAdminAuthClient implements AdminAuthClient {
   public changePasswordMock = vi.fn<NonNullable<AdminAuthClient['changePassword']>>();
   public logoutMock = vi.fn<AdminAuthClient['logout']>();
 
-  login(params: { identifier: string; password: string }): Promise<AdminLoginChallenge> {
+  login(params: {
+    identifier: string;
+    password: string;
+    turnstileToken?: string;
+  }): Promise<AdminLoginChallenge> {
     return this.loginMock(params);
   }
   enrollMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession> {
@@ -354,5 +358,66 @@ describe('Admin Auth Web 2FA & Sessions courtes (Étape 1.7)', () => {
       totpCode: '654321',
     });
     expect(container.textContent).toContain('Mot de passe administrateur modifié avec succès');
+  });
+
+  it('exige et transmet le jeton Cloudflare Turnstile lorsque turnstileSiteKey est configuré', async () => {
+    const client = new FakeAdminAuthClient();
+    client.loginMock.mockResolvedValue({
+      mfaRequired: true,
+      mfaEnrollmentRequired: false,
+      challengeToken: 'challenge-token-turnstile-1234567890',
+      expiresInSeconds: 300,
+    });
+
+    let capturedCallback: ((token: string) => void) | undefined;
+    const renderMock = vi.fn((_el: HTMLElement, opts: { callback?: (token: string) => void }) => {
+      capturedCallback = opts.callback;
+      return 'widget-1';
+    });
+    const resetMock = vi.fn();
+    const removeMock = vi.fn();
+    window.turnstile = {
+      render: renderMock,
+      reset: resetMock,
+      remove: removeMock,
+    };
+
+    try {
+      await act(async () => {
+        root.render(<App authClient={client} turnstileSiteKey="0x4AAAAAAATestSiteKey" />);
+      });
+
+      expect(renderMock).toHaveBeenCalledTimes(1);
+
+      const inputs = container.querySelectorAll('input');
+      await act(async () => {
+        await setInputValue(inputs[0]!, 'admin@nrisa.bf');
+        await setInputValue(inputs[1]!, 'NrisaAdmin#2026!');
+      });
+
+      // Sans jeton Turnstile : blocage côté UI avant appel réseau
+      await act(async () => {
+        container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      expect(client.loginMock).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('vérification de sécurité anti-bot');
+
+      // Après validation Turnstile : envoi du turnstileToken au backend
+      await act(async () => {
+        capturedCallback?.('cf-turnstile-token-valid-xyz');
+      });
+      await act(async () => {
+        container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      expect(client.loginMock).toHaveBeenCalledWith({
+        identifier: 'admin@nrisa.bf',
+        password: 'NrisaAdmin#2026!',
+        turnstileToken: 'cf-turnstile-token-valid-xyz',
+      });
+      expect(container.textContent).toContain('Vérification en deux étapes');
+    } finally {
+      delete window.turnstile;
+    }
   });
 });

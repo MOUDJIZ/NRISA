@@ -66,7 +66,11 @@ export class AdminApiError extends Error {
 }
 
 export interface AdminAuthClient {
-  login(params: { identifier: string; password: string }): Promise<AdminLoginChallenge>;
+  login(params: {
+    identifier: string;
+    password: string;
+    turnstileToken?: string;
+  }): Promise<AdminLoginChallenge>;
   enrollMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession>;
   verifyMfa(params: { challengeToken: string; code: string }): Promise<AdminAuthSession>;
   me(accessToken: string): Promise<AdminMeResponse>;
@@ -198,9 +202,20 @@ export class HttpAdminAuthClient implements AdminAuthClient {
     return data as T;
   }
 
-  login(params: { identifier: string; password: string }): Promise<AdminLoginChallenge> {
+  login(params: {
+    identifier: string;
+    password: string;
+    turnstileToken?: string;
+  }): Promise<AdminLoginChallenge> {
+    const body: { identifier: string; password: string; turnstileToken?: string } = {
+      identifier: params.identifier,
+      password: params.password,
+    };
+    if (params.turnstileToken && params.turnstileToken.trim().length > 0) {
+      body.turnstileToken = params.turnstileToken.trim();
+    }
     return this.requestJson<AdminLoginChallenge>('POST', '/v1/admin/auth/login', {
-      body: params,
+      body,
     });
   }
 
