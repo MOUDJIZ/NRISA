@@ -21,7 +21,8 @@ class PlatformTurnstileTokenProvider implements TurnstileTokenProvider {
       final token = await _channel.invokeMethod<String>('getToken', {
         'siteKey': AppConfig.turnstileSiteKey,
         'action': action,
-      }).timeout(const Duration(seconds: 15), onTimeout: () => null);
+        'baseUrl': AppConfig.turnstileBaseUrl,
+      }).timeout(const Duration(seconds: 60), onTimeout: () => null);
       if (token != null && token.trim().isNotEmpty) {
         return token.trim();
       }

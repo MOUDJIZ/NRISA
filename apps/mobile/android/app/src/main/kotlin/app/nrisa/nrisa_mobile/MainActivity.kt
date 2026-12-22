@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -200,12 +202,14 @@ class MainActivity : FlutterFragmentActivity() {
             if (call.method == "getToken") {
                 val siteKey = call.argument<String>("siteKey")?.trim().orEmpty()
                 val action = call.argument<String>("action")?.trim().orEmpty().ifEmpty { "auth" }
+                val requestedBaseUrl = call.argument<String>("baseUrl")?.trim().orEmpty()
+                val safeBaseUrl = resolveSafeTurnstileBaseUrl(requestedBaseUrl)
                 if (!TURNSTILE_SITE_KEY_REGEX.matches(siteKey) || !TURNSTILE_ACTION_REGEX.matches(action)) {
                     result.error("INVALID_TURNSTILE_ARGS", "Paramètres Turnstile invalides.", null)
                     return@setMethodCallHandler
                 }
                 runOnUiThread {
-                    launchTurnstileChallenge(siteKey, action, result)
+                    launchTurnstileChallenge(siteKey, action, safeBaseUrl, result)
                 }
             } else {
                 result.notImplemented()
@@ -213,10 +217,45 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private class TurnstileJsBridge(
+        private val onTokenReceived: (String?) -> Unit,
+    ) {
+        @JavascriptInterface
+        fun onToken(token: String?) {
+            val clean = token?.trim()
+            onTokenReceived(if (clean.isNullOrEmpty()) null else clean)
+        }
+
+        @JavascriptInterface
+        fun onError(code: String?) {
+            // Laisse Turnstile réessayer automatiquement ou l'utilisateur fermer la boîte de dialogue
+        }
+    }
+
+    private fun resolveSafeTurnstileBaseUrl(rawUrl: String): String {
+        val fallback = "https://nrisa-prod.pages.dev/"
+        if (rawUrl.isEmpty()) return fallback
+        return try {
+            val parsed = Uri.parse(rawUrl)
+            val scheme = parsed.scheme?.lowercase().orEmpty()
+            val host = parsed.host?.lowercase().orEmpty()
+            val allowed = scheme == "https" && (
+                host == "nrisa-prod.pages.dev" ||
+                    host == "nrisa.pages.dev" ||
+                    host == "nrisa.app" ||
+                    host.endsWith(".nrisa.app")
+                )
+            if (allowed) "https://$host/" else fallback
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun launchTurnstileChallenge(
         siteKey: String,
         action: String,
+        baseUrl: String,
         result: MethodChannel.Result,
     ) {
         dismissActiveTurnstile()
@@ -233,12 +272,18 @@ class MainActivity : FlutterFragmentActivity() {
         val webView = WebView(this)
         val settings = webView.settings
         settings.javaScriptEnabled = true
-        settings.domStorageEnabled = false
+        settings.domStorageEnabled = true
+        settings.javaScriptCanOpenWindowsAutomatically = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
-        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -248,6 +293,8 @@ class MainActivity : FlutterFragmentActivity() {
                 val scheme = request?.url?.scheme?.lowercase().orEmpty()
                 val allowed = scheme == "https" && (
                     host == "challenges.cloudflare.com" ||
+                        host == "nrisa-prod.pages.dev" ||
+                        host == "nrisa.pages.dev" ||
                         host == "nrisa.app" ||
                         host.endsWith(".nrisa.app")
                     )
@@ -256,18 +303,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
         webView.addJavascriptInterface(
-            object {
-                @JavascriptInterface
-                fun onToken(token: String?) {
-                    val clean = token?.trim()
-                    finishWith(if (clean.isNullOrEmpty()) null else clean)
-                }
-
-                @JavascriptInterface
-                fun onError() {
-                    finishWith(null)
-                }
-            },
+            TurnstileJsBridge { token -> finishWith(token) },
             "NrisaTurnstile",
         )
 
@@ -279,7 +315,7 @@ class MainActivity : FlutterFragmentActivity() {
             webView,
             ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                (resources.displayMetrics.density * 220).toInt(),
+                (resources.displayMetrics.density * 260).toInt(),
             ),
         )
 
@@ -292,22 +328,43 @@ class MainActivity : FlutterFragmentActivity() {
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-              <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=nrisaRenderTurnstile" async defer></script>
+              <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=nrisaRenderTurnstile&render=explicit" async defer></script>
               <style>
-                body { margin: 0; padding: 24px 12px; display: flex; justify-content: center; align-items: center; background: #ffffff; font-family: sans-serif; }
+                body { margin: 0; padding: 20px 12px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; background: #ffffff; font-family: sans-serif; color: #334155; }
+                #ts-status { font-size: 13px; text-align: center; }
               </style>
             </head>
             <body>
               <div id="ts-root"></div>
+              <div id="ts-status">Chargement de la vérification de sécurité…</div>
               <script>
+                function setStatus(msg) {
+                  var el = document.getElementById('ts-status');
+                  if (el) el.textContent = msg;
+                }
                 function nrisaRenderTurnstile() {
-                  if (!window.turnstile) { NrisaTurnstile.onError(); return; }
+                  if (!window.turnstile) {
+                    setStatus('Vérification indisponible. Vérifiez votre connexion.');
+                    return;
+                  }
+                  setStatus('');
                   window.turnstile.render('#ts-root', {
                     sitekey: '$siteKey',
                     action: '$action',
-                    callback: function(token) { NrisaTurnstile.onToken(token); },
-                    'error-callback': function() { NrisaTurnstile.onError(); },
-                    'expired-callback': function() { NrisaTurnstile.onError(); }
+                    retry: 'auto',
+                    'retry-interval': 3000,
+                    'refresh-expired': 'auto',
+                    callback: function(token) {
+                      setStatus('Vérification réussie…');
+                      NrisaTurnstile.onToken(token);
+                    },
+                    'error-callback': function(code) {
+                      setStatus('Échec vérification (code ' + (code || 'réseau') + '). Nouvel essai…');
+                      NrisaTurnstile.onError(String(code || ''));
+                    },
+                    'expired-callback': function() {
+                      setStatus('Session expirée, renouvellement…');
+                    }
                   });
                 }
               </script>
@@ -317,7 +374,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         dialog.show()
         webView.loadDataWithBaseURL(
-            Uri.parse("https://nrisa.app/").toString(),
+            baseUrl,
             html,
             "text/html",
             "UTF-8",

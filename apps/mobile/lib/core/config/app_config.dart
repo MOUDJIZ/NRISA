@@ -17,4 +17,9 @@ class AppConfig {
     'TURNSTILE_SITE_KEY',
     defaultValue: '',
   );
+
+  static const String turnstileBaseUrl = String.fromEnvironment(
+    'TURNSTILE_BASE_URL',
+    defaultValue: 'https://nrisa-prod.pages.dev/',
+  );
 }
