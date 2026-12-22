@@ -200,8 +200,8 @@ export function AdminLoginScreen({
                   setTurnstileToken(token);
                   if (token) {
                     setError((prev) =>
-                      prev ===
-                      'Veuillez compléter la vérification de sécurité anti-bot avant de continuer.'
+                      prev &&
+                      (prev.includes('anti-bot') || prev.includes('Turnstile'))
                         ? null
                         : prev,
                     );
@@ -250,28 +250,7 @@ export function AdminLoginScreen({
             </div>
 
             <div style={{ display: 'grid', gap: 10 }}>
-              {effectiveTurnstileSiteKey && (
-              <TurnstileWidget
-                siteKey={effectiveTurnstileSiteKey}
-                darkMode={darkMode}
-                action="admin_login"
-                resetKey={turnstileResetKey}
-                onTokenChange={(token) => {
-                  setTurnstileToken(token);
-                  if (token) {
-                    setError((prev) =>
-                      prev ===
-                      'Veuillez compléter la vérification de sécurité anti-bot avant de continuer.'
-                        ? null
-                        : prev,
-                    );
-                  }
-                }}
-                onError={(msg) => setError(msg)}
-              />
-            )}
-
-            <HigButton type="submit" disabled={busy} style={{ width: '100%' }}>
+              <HigButton type="submit" disabled={busy} style={{ width: '100%' }}>
                 <KeyRound size={16} aria-hidden="true" />
                 <span>
                   {busy

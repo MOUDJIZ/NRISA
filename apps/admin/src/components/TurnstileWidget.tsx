@@ -7,9 +7,14 @@ interface TurnstileRenderOptions {
   sitekey: string;
   action?: string;
   theme?: 'light' | 'dark' | 'auto';
+  retry?: 'auto' | 'never';
+  'retry-interval'?: number;
+  'refresh-expired'?: 'auto' | 'manual' | 'never';
+  'refresh-timeout'?: 'auto' | 'manual' | 'never';
   callback?: (token: string) => void;
   'expired-callback'?: () => void;
-  'error-callback'?: () => void;
+  'timeout-callback'?: () => void;
+  'error-callback'?: (errorCode?: string | number) => void;
 }
 
 interface CloudflareTurnstileApi {
@@ -26,19 +31,23 @@ declare global {
 
 let turnstileScriptPromise: Promise<CloudflareTurnstileApi> | null = null;
 
-function loadTurnstileApi(): Promise<CloudflareTurnstileApi> {
+function loadTurnstileApi(forceReload = false): Promise<CloudflareTurnstileApi> {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('Window unavailable'));
   }
-  if (window.turnstile) {
+  if (!forceReload && window.turnstile) {
     return Promise.resolve(window.turnstile);
   }
-  if (turnstileScriptPromise) {
+  if (!forceReload && turnstileScriptPromise) {
     return turnstileScriptPromise;
   }
 
   turnstileScriptPromise = new Promise<CloudflareTurnstileApi>((resolve, reject) => {
     const existing = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
+    if (forceReload && existing) {
+      existing.remove();
+    }
+
     const onReady = () => {
       if (window.turnstile) {
         resolve(window.turnstile);
@@ -52,9 +61,10 @@ function loadTurnstileApi(): Promise<CloudflareTurnstileApi> {
       reject(new Error('Impossible de charger la vérification Cloudflare Turnstile.'));
     };
 
-    if (existing) {
-      existing.addEventListener('load', onReady, { once: true });
-      existing.addEventListener('error', onFail, { once: true });
+    const currentScript = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
+    if (currentScript) {
+      currentScript.addEventListener('load', onReady, { once: true });
+      currentScript.addEventListener('error', onFail, { once: true });
       return;
     }
 
@@ -92,7 +102,9 @@ export function TurnstileWidget({
   const widgetIdRef = useRef<string | null>(null);
   const onTokenChangeRef = useRef(onTokenChange);
   const onErrorRef = useRef(onError);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'verified' | 'error'>('loading');
+  const [statusDetail, setStatusDetail] = useState<string | null>(null);
+  const [manualReloadKey, setManualReloadKey] = useState(0);
 
   useEffect(() => {
     onTokenChangeRef.current = onTokenChange;
@@ -104,37 +116,63 @@ export function TurnstileWidget({
 
   useEffect(() => {
     let cancelled = false;
-    setLoadFailed(false);
+    setStatus('loading');
+    setStatusDetail(null);
     onTokenChangeRef.current(null);
 
-    loadTurnstileApi()
+    loadTurnstileApi(manualReloadKey > 0)
       .then((api) => {
         if (cancelled || !containerRef.current) return;
+        containerRef.current.replaceChildren();
+        setStatus('ready');
         widgetIdRef.current = api.render(containerRef.current, {
           sitekey: siteKey,
           action,
           theme: darkMode ? 'dark' : 'light',
+          retry: 'auto',
+          'retry-interval': 3000,
+          'refresh-expired': 'auto',
+          'refresh-timeout': 'auto',
           callback: (token: string) => {
+            if (cancelled) return;
+            setStatus('verified');
+            setStatusDetail(null);
             onTokenChangeRef.current(token);
           },
           'expired-callback': () => {
+            if (cancelled) return;
+            setStatus('ready');
+            setStatusDetail('Vérification expirée, renouvellement en cours…');
             onTokenChangeRef.current(null);
           },
-          'error-callback': () => {
+          'timeout-callback': () => {
+            if (cancelled) return;
+            setStatus('error');
+            setStatusDetail('Délai de vérification dépassé. Cliquez sur « Relancer ».');
             onTokenChangeRef.current(null);
-            onErrorRef.current?.(
-              'La vérification anti-bot a échoué. Veuillez réessayer.',
-            );
+          },
+          'error-callback': (errorCode?: string | number) => {
+            if (cancelled) return;
+            const codeSuffix =
+              errorCode !== undefined && String(errorCode).trim() !== ''
+                ? ` (code ${String(errorCode).trim()})`
+                : '';
+            const msg = `La vérification anti-bot a échoué${codeSuffix}. Cliquez sur « Relancer » ou vérifiez votre connexion.`;
+            setStatus('error');
+            setStatusDetail(msg);
+            onTokenChangeRef.current(null);
+            onErrorRef.current?.(msg);
           },
         });
       })
       .catch(() => {
         if (cancelled) return;
-        setLoadFailed(true);
+        const msg =
+          'Impossible de charger Cloudflare Turnstile. Vérifiez votre connexion ou bloqueur de publicités puis cliquez sur « Relancer ».';
+        setStatus('error');
+        setStatusDetail(msg);
         onTokenChangeRef.current(null);
-        onErrorRef.current?.(
-          'Impossible de charger la vérification anti-bot Cloudflare Turnstile.',
-        );
+        onErrorRef.current?.(msg);
       });
 
     return () => {
@@ -149,19 +187,36 @@ export function TurnstileWidget({
         }
       }
     };
-  }, [siteKey, action, darkMode]);
+  }, [siteKey, action, darkMode, manualReloadKey]);
 
   useEffect(() => {
     if (resetKey === 0) return;
+    setStatus('ready');
+    setStatusDetail(null);
     onTokenChangeRef.current(null);
     if (widgetIdRef.current && window.turnstile) {
       try {
         window.turnstile.reset(widgetIdRef.current);
       } catch {
-        // Ignorer si le widget est en cours de montage
+        setManualReloadKey((prev) => prev + 1);
       }
     }
   }, [resetKey]);
+
+  function handleManualRetry() {
+    setStatus('loading');
+    setStatusDetail(null);
+    onTokenChangeRef.current(null);
+    if (widgetIdRef.current && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+        return;
+      } catch {
+        // Fallback : remonter complètement le widget
+      }
+    }
+    setManualReloadKey((prev) => prev + 1);
+  }
 
   return (
     <div
@@ -173,10 +228,30 @@ export function TurnstileWidget({
       }}
     >
       <div ref={containerRef} data-testid="turnstile-widget" />
-      {loadFailed && (
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--nrisa-danger, #c62828)' }}>
-          Vérification de sécurité indisponible. Rechargez la page.
+      {statusDetail && (
+        <p
+          style={{
+            margin: 0,
+            fontSize: 12,
+            textAlign: 'center',
+            color:
+              status === 'error'
+                ? 'var(--nrisa-danger, #c62828)'
+                : 'var(--nrisa-text-secondary, #6b7280)',
+          }}
+        >
+          {statusDetail}
         </p>
+      )}
+      {status !== 'verified' && (
+        <button
+          type="button"
+          className="nrisa-link-btn"
+          style={{ fontSize: 12 }}
+          onClick={handleManualRetry}
+        >
+          Relancer la vérification anti-bot
+        </button>
       )}
     </div>
   );
