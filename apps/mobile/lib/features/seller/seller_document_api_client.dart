@@ -29,6 +29,11 @@ class PlatformDigitalFilePicker implements DigitalFilePicker {
       final mimeType = (result['mimeType'] as String?) ?? 'application/pdf';
       if (bytes is! Uint8List || fileName == null) return null;
       return PickedDigitalFile(fileName: fileName, mimeType: mimeType, bytes: bytes);
+    } on PlatformException catch (e) {
+      throw AuthApiException(
+        code: e.code.isNotEmpty ? e.code : 'PICKER_ERROR',
+        message: e.message ?? 'Impossible de sélectionner ce fichier PDF.',
+      );
     } on MissingPluginException {
       throw const AuthApiException(
         code: 'PICKER_UNAVAILABLE',
@@ -51,6 +56,11 @@ class PlatformCoverImagePicker implements CoverImagePicker {
       final mimeType = result['mimeType'] as String?;
       if (bytes is! Uint8List || fileName == null || mimeType == null) return null;
       return PickedCoverImage(fileName: fileName, mimeType: mimeType, bytes: bytes);
+    } on PlatformException catch (e) {
+      throw AuthApiException(
+        code: e.code.isNotEmpty ? e.code : 'PICKER_ERROR',
+        message: e.message ?? "Impossible de sélectionner cette image.",
+      );
     } on MissingPluginException {
       throw const AuthApiException(
         code: 'PICKER_UNAVAILABLE',

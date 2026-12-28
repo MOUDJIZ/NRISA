@@ -1,14 +1,18 @@
 package app.nrisa.nrisa_mobile
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Dialog
+import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -18,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -35,10 +40,42 @@ class MainActivity : FlutterFragmentActivity() {
         val lock: Any = Any(),
     )
 
+    private data class PendingPickerRequest(
+        val maxFinalBytes: Int,
+        val maxRawBytes: Int,
+        val allowedMimes: Set<String>,
+        val allowImageCompression: Boolean,
+        val defaultBaseName: String,
+        val result: MethodChannel.Result,
+    )
+
     private val openDocuments = ConcurrentHashMap<String, OpenPdfHandle>()
     private val pdfExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private var activeTurnstileDialog: Dialog? = null
     private var activeTurnstileWebView: WebView? = null
+    private var pendingPickerRequest: PendingPickerRequest? = null
+
+    private val documentPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
+            val pending = pendingPickerRequest
+            pendingPickerRequest = null
+            if (pending == null) return@registerForActivityResult
+
+            val uri = if (activityResult.resultCode == Activity.RESULT_OK) {
+                activityResult.data?.data
+            } else {
+                null
+            }
+            if (uri == null) {
+                pending.result.success(null)
+                return@registerForActivityResult
+            }
+
+            ioExecutor.execute {
+                handlePickedUri(uri, pending)
+            }
+        }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -214,6 +251,331 @@ class MainActivity : FlutterFragmentActivity() {
             } else {
                 result.notImplemented()
             }
+        }
+
+        MethodChannel(
+            messenger,
+            "app.nrisa.mobile/image_picker",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "pickCoverImage") {
+                launchSystemDocumentPicker(
+                    mimeTypes = arrayOf("image/jpeg", "image/png", "image/webp"),
+                    pending = PendingPickerRequest(
+                        maxFinalBytes = 3 * 1024 * 1024,
+                        maxRawBytes = 15 * 1024 * 1024,
+                        allowedMimes = setOf("image/jpeg", "image/png", "image/webp"),
+                        allowImageCompression = true,
+                        defaultBaseName = "couverture",
+                        result = result,
+                    ),
+                )
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            messenger,
+            "app.nrisa.mobile/pdf_picker",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "pickPdfFile") {
+                launchSystemDocumentPicker(
+                    mimeTypes = arrayOf("application/pdf"),
+                    pending = PendingPickerRequest(
+                        maxFinalBytes = 50 * 1024 * 1024,
+                        maxRawBytes = 50 * 1024 * 1024,
+                        allowedMimes = setOf("application/pdf"),
+                        allowImageCompression = false,
+                        defaultBaseName = "document",
+                        result = result,
+                    ),
+                )
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            messenger,
+            "app.nrisa.mobile/file_picker",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "pickDocument") {
+                launchSystemDocumentPicker(
+                    mimeTypes = arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf"),
+                    pending = PendingPickerRequest(
+                        maxFinalBytes = 5 * 1024 * 1024,
+                        maxRawBytes = 15 * 1024 * 1024,
+                        allowedMimes = setOf("image/jpeg", "image/png", "image/webp", "application/pdf"),
+                        allowImageCompression = true,
+                        defaultBaseName = "piece_justificative",
+                        result = result,
+                    ),
+                )
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    private fun launchSystemDocumentPicker(
+        mimeTypes: Array<String>,
+        pending: PendingPickerRequest,
+    ) {
+        runOnUiThread {
+            pendingPickerRequest?.let { previous ->
+                try {
+                    previous.result.success(null)
+                } catch (_: Exception) {
+                }
+            }
+            pendingPickerRequest = pending
+            try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (mimeTypes.size == 1) mimeTypes[0] else "*/*"
+                    if (mimeTypes.size > 1) {
+                        putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                documentPickerLauncher.launch(intent)
+            } catch (e: Exception) {
+                pendingPickerRequest = null
+                pending.result.error(
+                    "PICKER_LAUNCH_FAILED",
+                    "Impossible d'ouvrir le sélecteur de fichiers système.",
+                    e.message,
+                )
+            }
+        }
+    }
+
+    private fun handlePickedUri(uri: Uri, pending: PendingPickerRequest) {
+        try {
+            val rawName = queryDisplayName(uri) ?: pending.defaultBaseName
+            val rawBytes = readUriBytesBounded(uri, pending.maxRawBytes)
+                ?: run {
+                    runOnUiThread {
+                        pending.result.error(
+                            "FILE_TOO_LARGE",
+                            "Le fichier sélectionné dépasse la taille maximale autorisée.",
+                            null,
+                        )
+                    }
+                    return
+                }
+
+            if (rawBytes.isEmpty()) {
+                runOnUiThread {
+                    pending.result.error("FILE_EMPTY", "Le fichier sélectionné est vide.", null)
+                }
+                return
+            }
+
+            var finalBytes = rawBytes
+            var detectedMime = detectMimeFromMagicBytes(rawBytes)
+                ?: contentResolver.getType(uri)?.lowercase()
+            if (detectedMime == "image/jpg") {
+                detectedMime = "image/jpeg"
+            }
+
+            if (detectedMime == null || detectedMime !in pending.allowedMimes) {
+                runOnUiThread {
+                    pending.result.error(
+                        "UNSUPPORTED_FILE_TYPE",
+                        "Format de fichier non pris en charge. Sélectionnez un fichier valide.",
+                        null,
+                    )
+                }
+                return
+            }
+
+            if (finalBytes.size > pending.maxFinalBytes) {
+                if (pending.allowImageCompression && detectedMime.startsWith("image/")) {
+                    val compressed = compressImageToFit(finalBytes, pending.maxFinalBytes)
+                    if (compressed != null && compressed.size <= pending.maxFinalBytes) {
+                        finalBytes = compressed
+                        detectedMime = "image/jpeg"
+                    } else {
+                        runOnUiThread {
+                            pending.result.error(
+                                "FILE_TOO_LARGE",
+                                "L'image dépasse la taille maximale autorisée même après compression.",
+                                null,
+                            )
+                        }
+                        return
+                    }
+                } else {
+                    runOnUiThread {
+                        pending.result.error(
+                            "FILE_TOO_LARGE",
+                            "Le fichier dépasse la taille maximale autorisée.",
+                            null,
+                        )
+                    }
+                    return
+                }
+            }
+
+            val safeName = sanitizePickedFileName(rawName, detectedMime, pending.defaultBaseName)
+            runOnUiThread {
+                pending.result.success(
+                    mapOf(
+                        "fileName" to safeName,
+                        "mimeType" to detectedMime,
+                        "bytes" to finalBytes,
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                pending.result.error(
+                    "FILE_READ_FAILED",
+                    "Impossible de lire le fichier sélectionné.",
+                    e.message,
+                )
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readUriBytesBounded(uri: Uri, maxBytes: Int): ByteArray? {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    return null
+                }
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+        return ByteArray(0)
+    }
+
+    private fun detectMimeFromMagicBytes(bytes: ByteArray): String? {
+        if (bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte() &&
+            bytes[4] == 0x0D.toByte() &&
+            bytes[5] == 0x0A.toByte() &&
+            bytes[6] == 0x1A.toByte() &&
+            bytes[7] == 0x0A.toByte()
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 3 &&
+            bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte()
+        ) {
+            return "image/jpeg"
+        }
+        if (bytes.size >= 12 &&
+            bytes[0] == 0x52.toByte() &&
+            bytes[1] == 0x49.toByte() &&
+            bytes[2] == 0x46.toByte() &&
+            bytes[3] == 0x46.toByte() &&
+            bytes[8] == 0x57.toByte() &&
+            bytes[9] == 0x45.toByte() &&
+            bytes[10] == 0x42.toByte() &&
+            bytes[11] == 0x50.toByte()
+        ) {
+            return "image/webp"
+        }
+        if (bytes.size >= 5 &&
+            bytes[0] == 0x25.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x44.toByte() &&
+            bytes[3] == 0x46.toByte() &&
+            bytes[4] == 0x2D.toByte()
+        ) {
+            return "application/pdf"
+        }
+        return null
+    }
+
+    private fun compressImageToFit(rawBytes: ByteArray, maxBytes: Int): ByteArray? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while ((bounds.outWidth / sampleSize) > 1600 || (bounds.outHeight / sampleSize) > 1600) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            ?: return null
+        try {
+            for (quality in intArrayOf(86, 76, 65, 52)) {
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                val result = out.toByteArray()
+                if (result.size <= maxBytes) {
+                    return result
+                }
+            }
+            return null
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun sanitizePickedFileName(raw: String, mimeType: String, fallbackBase: String): String {
+        val baseOnly = raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+            .take(80)
+            .ifEmpty { fallbackBase }
+        val expectedExt = when (mimeType) {
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
+            "application/pdf" -> ".pdf"
+            else -> ".jpg"
+        }
+        val lower = baseOnly.lowercase()
+        val hasMatchingExt = when (mimeType) {
+            "image/jpeg" -> lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+            "image/png" -> lower.endsWith(".png")
+            "image/webp" -> lower.endsWith(".webp")
+            "application/pdf" -> lower.endsWith(".pdf")
+            else -> false
+        }
+        return if (hasMatchingExt) {
+            baseOnly
+        } else {
+            val stem = baseOnly.substringBeforeLast('.').ifEmpty { fallbackBase }
+            "$stem$expectedExt"
         }
     }
 
@@ -416,10 +778,18 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         dismissActiveTurnstile()
+        pendingPickerRequest?.let { pending ->
+            try {
+                pending.result.success(null)
+            } catch (_: Exception) {
+            }
+        }
+        pendingPickerRequest = null
         for (handle in openDocuments.keys.toList()) {
             closeHandle(handle)
         }
         pdfExecutor.shutdown()
+        ioExecutor.shutdown()
         super.onDestroy()
     }
 
