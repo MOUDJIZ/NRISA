@@ -264,4 +264,207 @@ describe('Bloc C — Apparence de l’application (Logo R2, Entête & Pied de pa
     expect(resetBranding.headerBgColor).toBeNull();
     expect(resetBranding.footerBgColor).toBeNull();
   });
+
+  it('3. Vitrine accueil (multi-slides image R2 + documents éventail, 3 pilules, options, validation)', async () => {
+    // Insérer une catégorie et un document approuvé pour tester l'hydratation et /options
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO categories (id, slug, name, description, icon_name, display_order, is_active)
+         VALUES ('cat_bc_droit', 'droit-bc', 'Droit BC', 'Catégorie test', 'book-open', 1, 1)`,
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO documents (
+           id, seller_id, category, title, short_summary, full_description, doc_type,
+           price_amount, currency, country_code, cover_r2_key, stock_quantity, validation_status, rights_certified
+         ) VALUES (
+           'doc_bc_hero_1', 'bc_super', 'droit-bc', 'Code OHADA Illustré', 'Résumé test',
+           'Description test', 'physical', 5000, 'XOF', 'BF', 'covers/doc_bc_hero_1.png', 10, 'approved', 1
+         )`,
+      )
+      .run();
+
+    // RBAC : modérateur bloqué sur /options
+    const modOptions = await app.request(
+      '/v1/admin/branding/options',
+      { method: 'GET', headers: { Authorization: `Bearer ${moderatorToken}` } },
+      createEnv(),
+    );
+    expect(modOptions.status).toBe(403);
+
+    // Super-admin récupère les options
+    const optionsRes = await app.request(
+      '/v1/admin/branding/options',
+      { method: 'GET', headers: { Authorization: `Bearer ${superAdminToken}` } },
+      createEnv(),
+    );
+    expect(optionsRes.status).toBe(200);
+    const options = (await optionsRes.json()) as {
+      categories: Array<{ slug: string }>;
+      documents: Array<{ id: string; hasCover: boolean }>;
+    };
+    expect(options.categories.some((c) => c.slug === 'droit-bc')).toBe(true);
+    expect(options.documents.some((d) => d.id === 'doc_bc_hero_1' && d.hasCover)).toBe(true);
+
+    // Validation : mauvais nombre de pilules rejeté
+    const badPills = await app.request(
+      '/v1/admin/branding',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+        body: JSON.stringify({
+          homeLayout: {
+            quickPills: [{ id: 'p1', label: 'Seule', filterType: 'all', filterValue: null }],
+          },
+        }),
+      },
+      createEnv(),
+    );
+    expect(badPills.status).toBe(400);
+
+    // Sauvegarde d'une vitrine multi-slides (slide documents + slide image) + 3 pilules
+    const putHome = await app.request(
+      '/v1/admin/branding',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+        body: JSON.stringify({
+          homeLayout: {
+            showGreeting: true,
+            greetingTemplate: 'Bonjour {nom}',
+            guestGreetingText: 'Bienvenue sur NRISA',
+            showHero: true,
+            heroAutoPlay: true,
+            heroSlides: [
+              {
+                id: 'slide_promo',
+                enabled: true,
+                badgeLeft: 'Nouveaux',
+                badgeRight: 'RÉDUCTION 30%',
+                title: 'Sélection OHADA',
+                subtitle: 'Les indispensables du mois',
+                visualMode: 'documents',
+                featuredDocumentIds: ['doc_bc_hero_1'],
+                actionType: 'document',
+                actionValue: 'doc_bc_hero_1',
+              },
+              {
+                id: 'slide_banner',
+                enabled: true,
+                badgeLeft: 'Exclusif',
+                badgeRight: 'OFFRE',
+                title: 'Visuel personnalisé',
+                subtitle: 'Image importée depuis l’admin',
+                visualMode: 'image',
+                featuredDocumentIds: [],
+                actionType: 'subscriptions',
+                actionValue: null,
+              },
+            ],
+            showQuickPills: true,
+            quickPills: [
+              { id: 'pill_1', label: 'Nouveautés', filterType: 'sort', filterValue: 'recent' },
+              { id: 'pill_2', label: 'Droit', filterType: 'category', filterValue: 'droit-bc' },
+              { id: 'pill_3', label: 'Numérique', filterType: 'doc_type', filterValue: 'digital' },
+            ],
+            showCategoryBar: true,
+            catalogLayout: 'grid',
+            showCardAuthor: true,
+            showCardRating: true,
+            showCardDocType: true,
+          },
+        }),
+      },
+      createEnv(),
+    );
+    expect(putHome.status).toBe(200);
+
+    // Rejet SVG sur upload image slide
+    const svgRes = await app.request(
+      '/v1/admin/branding/hero-slides/slide_banner/image',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+        body: JSON.stringify({
+          dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+        }),
+      },
+      createEnv(),
+    );
+    expect(svgRes.status).toBe(400);
+
+    // Upload PNG valide sur slide_banner
+    const imgUpload = await app.request(
+      '/v1/admin/branding/hero-slides/slide_banner/image',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+        body: JSON.stringify({ dataBase64: SAMPLE_PNG_BASE64 }),
+      },
+      createEnv(),
+    );
+    expect(imgUpload.status).toBe(200);
+    const { branding: withSlideImg } = (await imgUpload.json()) as {
+      branding: {
+        homeLayout: {
+          heroSlides: Array<{
+            id: string;
+            hasImage: boolean;
+            imageUrl: string | null;
+            featuredDocuments: Array<{ id: string; title: string; hasCover: boolean }>;
+          }>;
+        };
+      };
+    };
+    const slidePromo = withSlideImg.homeLayout.heroSlides.find((s) => s.id === 'slide_promo')!;
+    const slideBanner = withSlideImg.homeLayout.heroSlides.find((s) => s.id === 'slide_banner')!;
+    expect(slidePromo.featuredDocuments).toHaveLength(1);
+    expect(slidePromo.featuredDocuments[0]!.id).toBe('doc_bc_hero_1');
+    expect(slideBanner.hasImage).toBe(true);
+    expect(slideBanner.imageUrl).toContain('/v1/branding/hero-image/slide_banner?v=1');
+
+    // Lecture publique de l'image Hero
+    const publicImgRes = await app.request(slideBanner.imageUrl!, { method: 'GET' }, createEnv());
+    expect(publicImgRes.status).toBe(200);
+    expect(publicImgRes.headers.get('content-type')).toBe('image/png');
+    expect(publicImgRes.headers.get('x-content-type-options')).toBe('nosniff');
+
+    // Vérification via /v1/meta
+    const metaRes = await app.request('/v1/meta', { method: 'GET' }, createEnv());
+    expect(metaRes.status).toBe(200);
+    const meta = (await metaRes.json()) as {
+      branding: {
+        homeLayout: {
+          greetingTemplate: string;
+          heroSlides: Array<{ id: string; badgeRight: string | null }>;
+          quickPills: Array<{ label: string }>;
+          catalogLayout: string;
+        };
+      };
+    };
+    expect(meta.branding.homeLayout.greetingTemplate).toBe('Bonjour {nom}');
+    expect(meta.branding.homeLayout.heroSlides).toHaveLength(2);
+    expect(meta.branding.homeLayout.heroSlides[0]!.badgeRight).toBe('RÉDUCTION 30%');
+    expect(meta.branding.homeLayout.quickPills.map((p) => p.label)).toEqual([
+      'Nouveautés',
+      'Droit',
+      'Numérique',
+    ]);
+    expect(meta.branding.homeLayout.catalogLayout).toBe('grid');
+
+    // Suppression de l'image du slide
+    const delImg = await app.request(
+      '/v1/admin/branding/hero-slides/slide_banner/image',
+      { method: 'DELETE', headers: { Authorization: `Bearer ${superAdminToken}` } },
+      createEnv(),
+    );
+    expect(delImg.status).toBe(200);
+    const afterDelImg = await app.request(
+      '/v1/branding/hero-image/slide_banner',
+      { method: 'GET' },
+      createEnv(),
+    );
+    expect(afterDelImg.status).toBe(404);
+  });
 });

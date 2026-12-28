@@ -2,11 +2,15 @@ import { Hono } from 'hono';
 import type { AppContext } from '../types/env';
 import {
   deleteAdminBrandingLogo,
+  deleteAdminHeroSlideImage,
   getAdminBrandingConfig,
+  listAdminBrandingHomeOptions,
   MAX_BRANDING_LOGO_BYTES,
+  MAX_HERO_IMAGE_BYTES,
   resetAdminBrandingConfig,
   updateAdminBrandingConfig,
   uploadAdminBrandingLogo,
+  uploadAdminHeroSlideImage,
   type UpdateBrandingInput,
 } from '../lib/branding';
 import { AppError } from '../lib/errors';
@@ -16,17 +20,17 @@ import {
   requireRecentAdminReauth,
 } from '../middleware/auth';
 
-function decodeBase64ToBytes(rawBase64: string): Uint8Array {
+function decodeBase64ToBytes(rawBase64: string, maxBytes: number, label: string): Uint8Array {
   const clean = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').replace(/\s+/g, '');
   if (!clean) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Image base64 vide.');
   }
   // Estimation rapide avant décodage pour éviter une allocation excessive
-  if (Math.ceil((clean.length * 3) / 4) > MAX_BRANDING_LOGO_BYTES + 1024) {
+  if (Math.ceil((clean.length * 3) / 4) > maxBytes + 1024) {
     throw new AppError(
       413,
       'PAYLOAD_TOO_LARGE',
-      'Le logo dépasse la taille maximale autorisée (1 Mo).',
+      `${label} dépasse la taille maximale autorisée.`,
     );
   }
   try {
@@ -37,8 +41,40 @@ function decodeBase64ToBytes(rawBase64: string): Uint8Array {
     }
     return bytes;
   } catch {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Contenu base64 du logo invalide.');
+    throw new AppError(400, 'VALIDATION_ERROR', `Contenu base64 invalide (${label}).`);
   }
+}
+
+async function readImagePayload(
+  c: { req: { header: (name: string) => string | undefined; formData: () => Promise<FormData>; json: () => Promise<unknown> } },
+  maxBytes: number,
+  label: string,
+): Promise<Uint8Array> {
+  const contentType = (c.req.header('content-type') || '').toLowerCase();
+  if (contentType.includes('multipart/form-data')) {
+    const formData = await c.req.formData();
+    const file: unknown = formData.get('file');
+    if (!file || typeof file !== 'object' || typeof (file as Blob).arrayBuffer !== 'function') {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Fichier image "file" requis.');
+    }
+    const buf = await (file as Blob).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    throw new AppError(400, 'INVALID_JSON', 'Corps JSON ou multipart/form-data attendu.');
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Image base64 requise.');
+  }
+  const body = raw as { dataBase64?: unknown };
+  if (typeof body.dataBase64 !== 'string') {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Champ "dataBase64" requis.');
+  }
+  return decodeBase64ToBytes(body.dataBase64, maxBytes, label);
 }
 
 export function createAdminBrandingRoutes() {
@@ -49,6 +85,11 @@ export function createAdminBrandingRoutes() {
   routes.get('/', requireAdminPermission('settings:manage'), async (c) => {
     const branding = await getAdminBrandingConfig(c.env);
     return c.json({ branding });
+  });
+
+  routes.get('/options', requireAdminPermission('settings:manage'), async (c) => {
+    const options = await listAdminBrandingHomeOptions(c.env);
+    return c.json(options);
   });
 
   routes.put(
@@ -82,34 +123,7 @@ export function createAdminBrandingRoutes() {
     requireRecentAdminReauth(),
     async (c) => {
       const adminUser = c.get('adminUser')!;
-      const contentType = (c.req.header('content-type') || '').toLowerCase();
-
-      let bytes: Uint8Array;
-      if (contentType.includes('multipart/form-data')) {
-        const formData = await c.req.formData();
-        const file: unknown = formData.get('file');
-        if (!file || typeof file !== 'object' || typeof (file as Blob).arrayBuffer !== 'function') {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Fichier image "file" requis.');
-        }
-        const buf = await (file as Blob).arrayBuffer();
-        bytes = new Uint8Array(buf);
-      } else {
-        let raw: unknown;
-        try {
-          raw = await c.req.json();
-        } catch {
-          throw new AppError(400, 'INVALID_JSON', 'Corps JSON ou multipart/form-data attendu.');
-        }
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Image base64 requise.');
-        }
-        const body = raw as { dataBase64?: unknown };
-        if (typeof body.dataBase64 !== 'string') {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Champ "dataBase64" requis.');
-        }
-        bytes = decodeBase64ToBytes(body.dataBase64);
-      }
-
+      const bytes = await readImagePayload(c, MAX_BRANDING_LOGO_BYTES, 'Le logo');
       const branding = await uploadAdminBrandingLogo(c.env, adminUser.id, bytes);
       return c.json({ branding });
     },
@@ -122,6 +136,31 @@ export function createAdminBrandingRoutes() {
     async (c) => {
       const adminUser = c.get('adminUser')!;
       const branding = await deleteAdminBrandingLogo(c.env, adminUser.id);
+      return c.json({ branding });
+    },
+  );
+
+  routes.post(
+    '/hero-slides/:slideId/image',
+    requireAdminPermission('settings:manage'),
+    requireRecentAdminReauth(),
+    async (c) => {
+      const adminUser = c.get('adminUser')!;
+      const slideId = c.req.param('slideId');
+      const bytes = await readImagePayload(c, MAX_HERO_IMAGE_BYTES, "L'image de bannière");
+      const branding = await uploadAdminHeroSlideImage(c.env, adminUser.id, slideId, bytes);
+      return c.json({ branding });
+    },
+  );
+
+  routes.delete(
+    '/hero-slides/:slideId/image',
+    requireAdminPermission('settings:manage'),
+    requireRecentAdminReauth(),
+    async (c) => {
+      const adminUser = c.get('adminUser')!;
+      const slideId = c.req.param('slideId');
+      const branding = await deleteAdminHeroSlideImage(c.env, adminUser.id, slideId);
       return c.json({ branding });
     },
   );

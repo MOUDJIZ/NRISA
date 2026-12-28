@@ -265,6 +265,7 @@ export const ROUTE_ACCESS_MANIFEST: readonly RoutePolicyEntry[] = [
   { method: 'GET', path: '/health', policy: 'public_or_visitor' },
   { method: 'GET', path: '/v1/meta', policy: 'public_or_visitor' },
   { method: 'GET', path: '/v1/branding/logo', policy: 'public_or_visitor' },
+  { method: 'GET', path: '/v1/branding/hero-image/:slideId', policy: 'public_or_visitor' },
   { method: 'GET', path: '/v1/rbac/context', policy: 'public_or_visitor' },
   { method: 'GET', path: '/v1/catalog/categories', policy: 'public_or_visitor' },
   { method: 'GET', path: '/v1/catalog/documents', policy: 'public_or_visitor' },
@@ -827,6 +828,11 @@ export const ROUTE_ACCESS_MANIFEST: readonly RoutePolicyEntry[] = [
     policy: 'admin_permission:settings:manage',
   },
   {
+    method: 'GET',
+    path: '/v1/admin/branding/options',
+    policy: 'admin_permission:settings:manage',
+  },
+  {
     method: 'PUT',
     path: '/v1/admin/branding',
     policy: 'admin_permission:settings:manage',
@@ -839,6 +845,16 @@ export const ROUTE_ACCESS_MANIFEST: readonly RoutePolicyEntry[] = [
   {
     method: 'DELETE',
     path: '/v1/admin/branding/logo',
+    policy: 'admin_permission:settings:manage',
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/branding/hero-slides/:slideId/image',
+    policy: 'admin_permission:settings:manage',
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/admin/branding/hero-slides/:slideId/image',
     policy: 'admin_permission:settings:manage',
   },
   {

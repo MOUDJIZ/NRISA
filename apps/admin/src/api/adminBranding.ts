@@ -1,6 +1,125 @@
 import { adminFetch } from './adminHttp';
 import { AdminApiError } from './adminAuth';
 
+export type HeroVisualMode = 'image' | 'documents';
+export type HeroActionType = 'none' | 'document' | 'category' | 'subscriptions';
+export type QuickPillFilterType = 'all' | 'category' | 'doc_type' | 'sort' | 'favorites';
+export type CatalogLayoutMode = 'grid' | 'list';
+
+export interface HomeHeroFeaturedDocView {
+  id: string;
+  title: string;
+  hasCover: boolean;
+  coverUrl: string | null;
+  docType: 'physical' | 'digital';
+}
+
+export interface HomeHeroSlideView {
+  id: string;
+  enabled: boolean;
+  badgeLeft: string | null;
+  badgeRight: string | null;
+  title: string | null;
+  subtitle: string | null;
+  visualMode: HeroVisualMode;
+  hasImage: boolean;
+  imageUrl: string | null;
+  imageVersion: number;
+  featuredDocumentIds: string[];
+  featuredDocuments: HomeHeroFeaturedDocView[];
+  actionType: HeroActionType;
+  actionValue: string | null;
+}
+
+export interface HomeQuickPillView {
+  id: string;
+  label: string;
+  filterType: QuickPillFilterType;
+  filterValue: string | null;
+}
+
+export interface HomeLayoutConfigView {
+  showGreeting: boolean;
+  greetingTemplate: string;
+  guestGreetingText: string;
+  showHero: boolean;
+  heroAutoPlay: boolean;
+  heroSlides: HomeHeroSlideView[];
+  showQuickPills: boolean;
+  quickPills: HomeQuickPillView[];
+  showCategoryBar: boolean;
+  catalogLayout: CatalogLayoutMode;
+  showCardAuthor: boolean;
+  showCardRating: boolean;
+  showCardDocType: boolean;
+}
+
+export interface AdminBrandingHomeOptions {
+  categories: Array<{ id: string; slug: string; name: string }>;
+  documents: Array<{
+    id: string;
+    title: string;
+    docType: 'physical' | 'digital';
+    hasCover: boolean;
+    coverUrl: string | null;
+    priceAmount: number;
+    currency: string;
+  }>;
+}
+
+export const DEFAULT_HOME_LAYOUT_VIEW: HomeLayoutConfigView = {
+  showGreeting: true,
+  greetingTemplate: 'Bienvenue {nom}.',
+  guestGreetingText: '',
+  showHero: true,
+  heroAutoPlay: true,
+  heroSlides: [
+    {
+      id: 'slide_nouveautes',
+      enabled: true,
+      badgeLeft: 'Nouveaux',
+      badgeRight: 'SÉLECTION',
+      title: 'Découvrez le catalogue NRISA',
+      subtitle: 'Documents physiques et numériques vérifiés',
+      visualMode: 'documents',
+      hasImage: false,
+      imageUrl: null,
+      imageVersion: 0,
+      featuredDocumentIds: [],
+      featuredDocuments: [],
+      actionType: 'none',
+      actionValue: null,
+    },
+    {
+      id: 'slide_abonnements',
+      enabled: true,
+      badgeLeft: 'Abonnement',
+      badgeRight: 'LECTURE',
+      title: 'Accédez aux ouvrages numériques',
+      subtitle: 'Lisez en illimité depuis votre mobile',
+      visualMode: 'documents',
+      hasImage: false,
+      imageUrl: null,
+      imageVersion: 0,
+      featuredDocumentIds: [],
+      featuredDocuments: [],
+      actionType: 'subscriptions',
+      actionValue: null,
+    },
+  ],
+  showQuickPills: true,
+  quickPills: [
+    { id: 'pill_1', label: 'Tous', filterType: 'all', filterValue: null },
+    { id: 'pill_2', label: 'Physique', filterType: 'doc_type', filterValue: 'physical' },
+    { id: 'pill_3', label: 'Numérique', filterType: 'doc_type', filterValue: 'digital' },
+  ],
+  showCategoryBar: true,
+  catalogLayout: 'grid',
+  showCardAuthor: true,
+  showCardRating: true,
+  showCardDocType: true,
+};
+
 export interface AdminBrandingConfigView {
   configured: boolean;
   appTitle: string;
@@ -15,6 +134,7 @@ export interface AdminBrandingConfigView {
   footerBgColor: string | null;
   footerActiveIconColor: string | null;
   footerInactiveIconColor: string | null;
+  homeLayout?: HomeLayoutConfigView;
   updatedBy: string | null;
   updatedAt: string | null;
 }
@@ -28,16 +148,52 @@ export interface UpdateBrandingPayload {
   footerBgColor?: string | null;
   footerActiveIconColor?: string | null;
   footerInactiveIconColor?: string | null;
+  homeLayout?: {
+    showGreeting: boolean;
+    greetingTemplate: string;
+    guestGreetingText: string;
+    showHero: boolean;
+    heroAutoPlay: boolean;
+    heroSlides: Array<{
+      id: string;
+      enabled: boolean;
+      badgeLeft: string | null;
+      badgeRight: string | null;
+      title: string | null;
+      subtitle: string | null;
+      visualMode: HeroVisualMode;
+      featuredDocumentIds: string[];
+      actionType: HeroActionType;
+      actionValue: string | null;
+    }>;
+    showQuickPills: boolean;
+    quickPills: HomeQuickPillView[];
+    showCategoryBar: boolean;
+    catalogLayout: CatalogLayoutMode;
+    showCardAuthor: boolean;
+    showCardRating: boolean;
+    showCardDocType: boolean;
+  };
 }
 
 export interface AdminBrandingClient {
   getBranding(accessToken: string): Promise<AdminBrandingConfigView>;
+  getHomeOptions?(accessToken: string): Promise<AdminBrandingHomeOptions>;
   updateBranding(
     accessToken: string,
     payload: UpdateBrandingPayload,
   ): Promise<AdminBrandingConfigView>;
   uploadLogo(accessToken: string, file: File): Promise<AdminBrandingConfigView>;
   deleteLogo(accessToken: string): Promise<AdminBrandingConfigView>;
+  uploadHeroSlideImage?(
+    accessToken: string,
+    slideId: string,
+    file: File,
+  ): Promise<AdminBrandingConfigView>;
+  deleteHeroSlideImage?(
+    accessToken: string,
+    slideId: string,
+  ): Promise<AdminBrandingConfigView>;
   resetBranding(accessToken: string): Promise<AdminBrandingConfigView>;
   resolveLogoUrl(logoUrl: string | null): string | null;
 }
@@ -97,6 +253,10 @@ export class HttpAdminBrandingClient implements AdminBrandingClient {
     return res.branding;
   }
 
+  async getHomeOptions(accessToken: string): Promise<AdminBrandingHomeOptions> {
+    return this.request<AdminBrandingHomeOptions>('/v1/admin/branding/options', accessToken);
+  }
+
   async updateBranding(
     accessToken: string,
     payload: UpdateBrandingPayload,
@@ -129,6 +289,36 @@ export class HttpAdminBrandingClient implements AdminBrandingClient {
   async deleteLogo(accessToken: string): Promise<AdminBrandingConfigView> {
     const res = await this.request<{ branding: AdminBrandingConfigView }>(
       '/v1/admin/branding/logo',
+      accessToken,
+      { method: 'DELETE' },
+    );
+    return res.branding;
+  }
+
+  async uploadHeroSlideImage(
+    accessToken: string,
+    slideId: string,
+    file: File,
+  ): Promise<AdminBrandingConfigView> {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await this.request<{ branding: AdminBrandingConfigView }>(
+      `/v1/admin/branding/hero-slides/${encodeURIComponent(slideId)}/image`,
+      accessToken,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+    return res.branding;
+  }
+
+  async deleteHeroSlideImage(
+    accessToken: string,
+    slideId: string,
+  ): Promise<AdminBrandingConfigView> {
+    const res = await this.request<{ branding: AdminBrandingConfigView }>(
+      `/v1/admin/branding/hero-slides/${encodeURIComponent(slideId)}/image`,
       accessToken,
       { method: 'DELETE' },
     );

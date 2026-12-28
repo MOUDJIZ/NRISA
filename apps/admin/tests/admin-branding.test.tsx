@@ -148,4 +148,90 @@ describe('Panneau Admin Apparence (Logo, Entête & Pied de page) — Bloc C', ()
     expect(container.textContent).toContain('Accès réservé au Super-admin');
     expect(client.getBranding).not.toHaveBeenCalled();
   });
+
+  it('permet de personnaliser la vitrine d’accueil (salutation, slides Hero, 3 pilules, grille 2 colonnes)', async () => {
+    const client: AdminBrandingClient = {
+      getBranding: vi.fn().mockResolvedValue(DEFAULT_VIEW),
+      getHomeOptions: vi.fn().mockResolvedValue({
+        categories: [{ id: 'cat_1', slug: 'droit', name: 'Droit' }],
+        documents: [
+          {
+            id: 'doc_1',
+            title: 'Manuel OHADA',
+            docType: 'physical',
+            hasCover: true,
+            coverUrl: '/v1/catalog/documents/doc_1/cover',
+            priceAmount: 5000,
+            currency: 'XOF',
+          },
+        ],
+      }),
+      updateBranding: vi.fn().mockResolvedValue({ ...DEFAULT_VIEW, configured: true }),
+      uploadLogo: vi.fn(),
+      deleteLogo: vi.fn(),
+      uploadHeroSlideImage: vi.fn(),
+      deleteHeroSlideImage: vi.fn(),
+      resetBranding: vi.fn().mockResolvedValue(DEFAULT_VIEW),
+      resolveLogoUrl: (u) => u,
+    };
+
+    await act(async () => {
+      root.render(
+        <BrandingPanel
+          brandingClient={client}
+          accessToken="admin-token"
+          internalRole="super_admin"
+          onSessionExpired={vi.fn()}
+          onRequireReauth={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.querySelector('[data-testid="preview-greeting"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="preview-hero"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="preview-quick-pills"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="preview-catalog-grid"]')).not.toBeNull();
+
+    // Modifier le badge droite du slide 1 et le libellé de la pilule 1
+    const badgeRightInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Badge droite slide 1"]',
+    )!;
+    const pill1Input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Libellé pilule 1"]',
+    )!;
+
+    await act(async () => {
+      setInputValue(badgeRightInput, 'RÉDUCTION 30%');
+      setInputValue(pill1Input, 'Nouveautés');
+    });
+
+    expect(container.querySelector('[data-testid="preview-hero"]')?.textContent).toContain(
+      'RÉDUCTION 30%',
+    );
+    expect(container.querySelector('[data-testid="preview-quick-pills"]')?.textContent).toContain(
+      'Nouveautés',
+    );
+
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Enregistrer l’apparence'),
+    )!;
+    await act(async () => {
+      saveBtn.click();
+    });
+
+    expect(client.updateBranding).toHaveBeenCalledWith(
+      'admin-token',
+      expect.objectContaining({
+        homeLayout: expect.objectContaining({
+          catalogLayout: 'grid',
+          heroSlides: expect.arrayContaining([
+            expect.objectContaining({ badgeRight: 'RÉDUCTION 30%' }),
+          ]),
+          quickPills: expect.arrayContaining([
+            expect.objectContaining({ label: 'Nouveautés' }),
+          ]),
+        }),
+      }),
+    );
+  });
 });

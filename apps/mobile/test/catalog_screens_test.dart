@@ -356,20 +356,34 @@ void main() {
     // Catalogue affiché avec bannière d'aperçu visiteur limité et catégories
     expect(find.textContaining('Mode visiteur (BF / XOF)'), findsOneWidget);
     expect(find.textContaining('Aperçu visiteur limité à 2 sur 10 documents'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Droit OHADA Pratique'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Droit OHADA Pratique'), findsOneWidget);
     expect(find.text('Architecture Flutter & Cloudflare'), findsOneWidget);
     expect(find.text('5 000 XOF'), findsOneWidget);
     expect(find.text('3 500 XOF'), findsOneWidget);
 
     // Filtre par catégorie
+    await tester.ensureVisible(find.text('Droit & Fiscalité (1)'));
     await tester.tap(find.text('Droit & Fiscalité (1)'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Droit OHADA Pratique'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Droit OHADA Pratique'), findsOneWidget);
     expect(find.text('Architecture Flutter & Cloudflare'), findsNothing);
     expect(catalogClient.recordedFilters.last.category, 'droit-fiscalite');
 
     // Ouverture fiche document en mode aperçu visiteur limité
+    await tester.ensureVisible(find.text('Droit OHADA Pratique'));
     await tester.tap(find.text('Droit OHADA Pratique'));
     await tester.pumpAndSettle();
 
@@ -413,6 +427,12 @@ void main() {
     expect(catalogClient.recordedAccessTokens, contains('jwt-client-32'));
 
     // 1. Document physique -> description complète, stock et action Commander
+    await tester.scrollUntilVisible(
+      find.text('Droit OHADA Pratique'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Droit OHADA Pratique'));
     await tester.pumpAndSettle();
 
@@ -440,6 +460,12 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Architecture Flutter & Cloudflare'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Architecture Flutter & Cloudflare'));
     await tester.pumpAndSettle();
 
@@ -524,9 +550,63 @@ void main() {
     expect(find.text('Réessayer'), findsOneWidget);
 
     catalogClient.failNext = false;
+    await tester.scrollUntilVisible(
+      find.text('Réessayer'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Réessayer'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Droit OHADA Pratique'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Droit OHADA Pratique'), findsOneWidget);
+  });
+
+  testWidgets('Vitrine 4 sections : Hero multi-slides, 3 pilules rapides et grille 2 colonnes', (
+    tester,
+  ) async {
+    final catalogClient = FakeCatalogApiClient();
+    final authController = AuthController(
+      apiClient: _StubAuthApiClient(),
+      tokenStorage: InMemorySecureTokenStorage(),
+      biometricService: _StubBiometricService(),
+    );
+    addTearDown(authController.dispose);
+
+    await authController.login(identifier: '+22670000001', password: 'NrisaClient#2026');
+
+    await tester.pumpWidget(
+      NrisaApp(
+        authController: authController,
+        autoPromptBiometrics: false,
+        catalogClient: catalogClient,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Salutation + 2. Hero Carrousel + 3. 3 pilules + 4. Grille 2 colonnes
+    expect(find.text('Bienvenue Aminata Ouedraogo.'), findsOneWidget);
+    expect(find.byType(CatalogHeroCarousel), findsOneWidget);
+    expect(find.text('Nouveaux'), findsOneWidget);
+    expect(find.byType(CatalogQuickPillsRow), findsOneWidget);
+    expect(find.byType(CatalogDocumentGridCard), findsNWidgets(2));
+
+    // Filtrer par la pilule "Numérique"
+    await tester.tap(find.descendant(of: find.byType(CatalogQuickPillsRow), matching: find.text('Numérique')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Architecture Flutter & Cloudflare'), findsOneWidget);
+    expect(find.text('Droit OHADA Pratique'), findsNothing);
+    expect(catalogClient.recordedFilters.last.type, CatalogDocumentType.digital);
+
+    // Réinitialiser via la pilule "Tous"
+    await tester.tap(find.descendant(of: find.byType(CatalogQuickPillsRow), matching: find.text('Tous')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CatalogDocumentGridCard), findsNWidgets(2));
   });
 }

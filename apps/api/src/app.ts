@@ -4,7 +4,11 @@ import { handleAppError } from './lib/errors';
 import type { AppIntegrityVerifier } from './lib/app-integrity';
 import type { PaymentAggregator } from './lib/payment-aggregator';
 import type { SmsProvider } from './lib/sms';
-import { getPublicBrandingConfig, servePublicBrandingLogo } from './lib/branding';
+import {
+  getPublicBrandingConfig,
+  servePublicBrandingLogo,
+  servePublicHeroSlideImage,
+} from './lib/branding';
 import { getPublicOtpPolicy, type EmailOtpProvider } from './lib/otp-providers';
 import type { TurnstileVerifier } from './lib/turnstile';
 import {
@@ -181,6 +185,33 @@ export function createApp(options: CreateAppOptions = {}) {
           error: {
             code: 'LOGO_NOT_FOUND',
             message: 'Aucun logo personnalisé configuré.',
+            requestId: c.get('requestId'),
+          },
+        },
+        404,
+      );
+    }
+    const headers = new Headers();
+    headers.set('Content-Type', asset.contentType);
+    headers.set('ETag', asset.etag);
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Content-Disposition', 'inline');
+    headers.set(
+      'Cache-Control',
+      c.req.query('v') ? 'public, max-age=86400, immutable' : 'public, max-age=60',
+    );
+    return new Response(asset.body, { status: 200, headers });
+  });
+
+  app.get('/v1/branding/hero-image/:slideId', async (c) => {
+    const slideId = c.req.param('slideId');
+    const asset = await servePublicHeroSlideImage(c.env, slideId);
+    if (!asset) {
+      return c.json(
+        {
+          error: {
+            code: 'HERO_IMAGE_NOT_FOUND',
+            message: 'Aucune image configurée pour ce slide.',
             requestId: c.get('requestId'),
           },
         },

@@ -505,6 +505,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ouvrir la fiche du document physique
+      await tester.scrollUntilVisible(
+        find.text('Droit OHADA Pratique'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Droit OHADA Pratique'));
       await tester.pumpAndSettle();
 
@@ -574,6 +580,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.text('Guide Flutter Numérique'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Guide Flutter Numérique'));
       await tester.pumpAndSettle();
 

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 
 import '../../components/nrisa_button.dart';
 import '../../components/nrisa_state_view.dart';
 import '../../core/config/app_config.dart';
+import '../../theme/branding_controller.dart';
 import '../../theme/nrisa_theme.dart';
 import 'catalog_models.dart';
 import 'low_bandwidth_controller.dart';
@@ -911,6 +914,810 @@ class _CatalogFilterSheetBodyState extends State<_CatalogFilterSheetBody> {
           },
         ),
       ],
+      ),
+    );
+  }
+}
+
+/// Bannière Hero multi-slides pilotée par l'Admin, utilisant le thème NRISA actif
+/// (mode clair & sombre, Apple HIG, sans couleurs codées en dur de 1.txt).
+class CatalogHeroCarousel extends StatefulWidget {
+  const CatalogHeroCarousel({
+    super.key,
+    required this.slides,
+    required this.onSlideTap,
+    this.autoPlay = true,
+    this.fallbackDocuments = const <CatalogDocumentSummary>[],
+    this.apiBaseUrl,
+    this.deferImages = false,
+  });
+
+  final List<HomeHeroSlide> slides;
+  final ValueChanged<HomeHeroSlide> onSlideTap;
+  final bool autoPlay;
+  final List<CatalogDocumentSummary> fallbackDocuments;
+  final String? apiBaseUrl;
+  final bool deferImages;
+
+  @override
+  State<CatalogHeroCarousel> createState() => _CatalogHeroCarouselState();
+}
+
+class _CatalogHeroCarouselState extends State<CatalogHeroCarousel> {
+  late final PageController _pageController;
+  Timer? _autoPlayTimer;
+  int _currentPage = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _syncAutoPlay();
+  }
+
+  @override
+  void didUpdateWidget(covariant CatalogHeroCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_currentPage >= widget.slides.length && widget.slides.isNotEmpty) {
+      _currentPage = 0;
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(0);
+      }
+    }
+    if (oldWidget.autoPlay != widget.autoPlay ||
+        oldWidget.slides.length != widget.slides.length) {
+      _syncAutoPlay();
+    }
+  }
+
+  void _syncAutoPlay() {
+    _autoPlayTimer?.cancel();
+    _autoPlayTimer = null;
+    if (!widget.autoPlay || widget.slides.length <= 1) return;
+    _autoPlayTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || !_pageController.hasClients || widget.slides.length <= 1) return;
+      if (MediaQuery.disableAnimationsOf(context)) return;
+      final next = (_currentPage + 1) % widget.slides.length;
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoPlayTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.slides.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14.0).clamp(1.0, 2.0);
+    final heroHeight = (168.0 + (textScale - 1.0) * 32.0).ceilToDouble();
+    final accent = CupertinoDynamicColor.resolve(NrisaTheme.accentButtonBg, context);
+    final separator = CupertinoDynamicColor.resolve(NrisaTheme.separator, context);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: heroHeight,
+          child: PageView.builder(
+            controller: _pageController,
+            itemCount: widget.slides.length,
+            onPageChanged: (index) {
+              if (mounted) {
+                setState(() => _currentPage = index);
+              }
+            },
+            itemBuilder: (context, index) {
+              final slide = widget.slides[index];
+              return _HeroSlideCard(
+                slide: slide,
+                fallbackDocuments: widget.fallbackDocuments,
+                apiBaseUrl: widget.apiBaseUrl,
+                deferImages: widget.deferImages,
+                onTap: slide.actionType == 'none' ? null : () => widget.onSlideTap(slide),
+              );
+            },
+          ),
+        ),
+        if (widget.slides.length > 1) ...[
+          const SizedBox(height: 10),
+          ExcludeSemantics(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < widget.slides.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  AnimatedContainer(
+                    duration: NrisaTheme.animationDuration(
+                      context,
+                      const Duration(milliseconds: 220),
+                    ),
+                    width: i == _currentPage ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: i == _currentPage ? accent : separator.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _HeroSlideCard extends StatelessWidget {
+  const _HeroSlideCard({
+    required this.slide,
+    required this.fallbackDocuments,
+    this.apiBaseUrl,
+    this.deferImages = false,
+    this.onTap,
+  });
+
+  final HomeHeroSlide slide;
+  final List<CatalogDocumentSummary> fallbackDocuments;
+  final String? apiBaseUrl;
+  final bool deferImages;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final branding = NrisaBrandingScope.of(context);
+    final isDark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+    final themeAccent = CupertinoDynamicColor.resolve(NrisaTheme.accentButtonBg, context);
+    final baseColor = branding.headerBgColorValue ?? themeAccent;
+    final startColor = Color.lerp(
+      baseColor,
+      isDark ? const Color(0xFF1C1C1E) : const Color(0xFF0A2540),
+      0.22,
+    )!;
+    final endColor = Color.lerp(
+      baseColor,
+      isDark ? const Color(0xFF000000) : const Color(0xFF003A75),
+      0.08,
+    )!;
+
+    final imageUrl = slide.visualMode == 'image' && !deferImages
+        ? slide.resolveFullImageUrl(apiBaseUrl: apiBaseUrl)
+        : null;
+
+    final fanItems = <_HeroFanBookItem>[
+      if (slide.featuredDocuments.isNotEmpty)
+        for (final doc in slide.featuredDocuments.take(3))
+          _HeroFanBookItem(
+            hasCover: doc.hasCover,
+            coverUrl: doc.coverUrl,
+            docType: doc.docType == 'physical'
+                ? CatalogDocumentType.physical
+                : CatalogDocumentType.digital,
+          )
+      else
+        for (final doc in fallbackDocuments.take(3))
+          _HeroFanBookItem(
+            hasCover: doc.hasCover,
+            coverUrl: doc.coverUrl,
+            docType: doc.docType,
+          ),
+    ];
+
+    final semanticParts = <String>[
+      if (slide.badgeLeft != null) slide.badgeLeft!,
+      if (slide.badgeRight != null) slide.badgeRight!,
+      if (slide.title != null) slide.title!,
+      if (slide.subtitle != null) slide.subtitle!,
+    ];
+    final semanticLabel = semanticParts.isNotEmpty
+        ? semanticParts.join(', ')
+        : 'Bannière promotionnelle';
+
+    final cardContent = ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [startColor, endColor],
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (imageUrl != null) ...[
+              Image.network(
+                imageUrl,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0x55000000),
+                      const Color(0x22000000),
+                      const Color(0x88000000),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      if (slide.badgeLeft != null)
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0x40000000),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              slide.badgeLeft!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: CupertinoColors.white,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      const Spacer(),
+                      if (slide.badgeRight != null)
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0x45FFFFFF),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              slide.badgeRight!.toUpperCase(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                                color: CupertinoColors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        if (slide.title != null || slide.subtitle != null)
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (slide.title != null)
+                                  Text(
+                                    slide.title!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.2,
+                                      color: CupertinoColors.white,
+                                    ),
+                                  ),
+                                if (slide.subtitle != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    slide.subtitle!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.25,
+                                      color: CupertinoColors.white.withValues(alpha: 0.9),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        if (imageUrl == null) ...[
+                          if (slide.title != null || slide.subtitle != null)
+                            const SizedBox(width: 12),
+                          Expanded(
+                            flex: (slide.title != null || slide.subtitle != null) ? 0 : 1,
+                            child: Center(
+                              child: ExcludeSemantics(
+                                child: _HeroBookFanVisual(
+                                  items: fanItems,
+                                  apiBaseUrl: apiBaseUrl,
+                                  deferImages: deferImages,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (onTap == null) {
+      return Semantics(
+        label: semanticLabel,
+        child: cardContent,
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
+        onPressed: onTap,
+        child: cardContent,
+      ),
+    );
+  }
+}
+
+class _HeroFanBookItem {
+  const _HeroFanBookItem({
+    required this.hasCover,
+    this.coverUrl,
+    required this.docType,
+  });
+
+  final bool hasCover;
+  final String? coverUrl;
+  final CatalogDocumentType docType;
+}
+
+class _HeroBookFanVisual extends StatelessWidget {
+  const _HeroBookFanVisual({
+    required this.items,
+    this.apiBaseUrl,
+    this.deferImages = false,
+  });
+
+  final List<_HeroFanBookItem> items;
+  final String? apiBaseUrl;
+  final bool deferImages;
+
+  Widget _buildBook({
+    _HeroFanBookItem? item,
+    required double width,
+    required double height,
+    required double angle,
+  }) {
+    final child = item != null && item.hasCover && !deferImages
+        ? CatalogCoverBox(
+            hasCover: item.hasCover,
+            coverUrl: item.coverUrl,
+            docType: item.docType,
+            apiBaseUrl: apiBaseUrl,
+            width: width,
+            height: height,
+            deferLoad: deferImages,
+          )
+        : Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: CupertinoColors.white.withValues(alpha: 0.94),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: CupertinoColors.white.withValues(alpha: 0.6),
+                width: 1,
+              ),
+            ),
+            child: Center(
+              child: Icon(
+                item?.docType == CatalogDocumentType.physical
+                    ? CupertinoIcons.book_fill
+                    : CupertinoIcons.doc_text_fill,
+                size: width * 0.42,
+                color: const Color(0xFF0066CC),
+              ),
+            ),
+          );
+
+    return Transform.rotate(
+      angle: angle,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x40000000),
+              blurRadius: 10,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = items.length >= 2 ? items[1] : null;
+    final center = items.isNotEmpty ? items[0] : null;
+    final right = items.length >= 3 ? items[2] : null;
+
+    return SizedBox(
+      width: 118,
+      height: 98,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            left: 4,
+            bottom: 8,
+            child: _buildBook(item: left, width: 48, height: 68, angle: -0.18),
+          ),
+          Positioned(
+            right: 4,
+            bottom: 8,
+            child: _buildBook(item: right, width: 48, height: 68, angle: 0.18),
+          ),
+          Positioned(
+            bottom: 4,
+            child: _buildBook(item: center, width: 58, height: 84, angle: 0),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Rangée de 3 pilules égales (filtres rapides configurés par l'Admin).
+class CatalogQuickPillsRow extends StatelessWidget {
+  const CatalogQuickPillsRow({
+    super.key,
+    required this.pills,
+    required this.isSelected,
+    required this.onSelect,
+  });
+
+  final List<HomeQuickPill> pills;
+  final bool Function(HomeQuickPill pill) isSelected;
+  final ValueChanged<HomeQuickPill> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    if (pills.isEmpty) return const SizedBox.shrink();
+
+    final accentBg = CupertinoDynamicColor.resolve(NrisaTheme.accentButtonBg, context);
+    final surface = CupertinoDynamicColor.resolve(NrisaTheme.surfaceElevated, context);
+    final primaryText = CupertinoDynamicColor.resolve(NrisaTheme.textPrimary, context);
+    final separator = CupertinoDynamicColor.resolve(NrisaTheme.separator, context);
+
+    return Row(
+      children: [
+        for (var i = 0; i < pills.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(
+            child: Builder(
+              builder: (context) {
+                final pill = pills[i];
+                final selected = isSelected(pill);
+                return Semantics(
+                  button: true,
+                  selected: selected,
+                  label: pill.label,
+                  child: CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(
+                      NrisaTheme.minTouchTarget,
+                      NrisaTheme.minTouchTarget,
+                    ),
+                    onPressed: () => onSelect(pill),
+                    child: Container(
+                      height: 36,
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: selected ? accentBg : surface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: selected
+                            ? null
+                            : Border.all(color: separator.withValues(alpha: 0.35), width: 0.6),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        pill.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? CupertinoColors.white : primaryText,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Carte produit verticale pour la grille catalogue à 2 colonnes :
+/// - Zone supérieure : couverture centrée avec ombre portée réaliste + favori + badge format
+/// - Zone inférieure : titre, auteur/vendeur, prix et note (thème NRISA clair & sombre).
+class CatalogDocumentGridCard extends StatelessWidget {
+  const CatalogDocumentGridCard({
+    super.key,
+    required this.document,
+    required this.onTap,
+    this.onToggleFavorite,
+    this.apiBaseUrl,
+    this.deferCoverImages = false,
+    this.showAuthor = true,
+    this.showRating = true,
+    this.showDocType = true,
+  });
+
+  final CatalogDocumentSummary document;
+  final VoidCallback onTap;
+  final VoidCallback? onToggleFavorite;
+  final String? apiBaseUrl;
+  final bool deferCoverImages;
+  final bool showAuthor;
+  final bool showRating;
+  final bool showDocType;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = CupertinoDynamicColor.resolve(NrisaTheme.surfaceElevated, context);
+    final coverStage = CupertinoDynamicColor.resolve(CupertinoColors.tertiarySystemFill, context);
+    final primaryText = CupertinoDynamicColor.resolve(NrisaTheme.textPrimary, context);
+    final secondaryText = CupertinoDynamicColor.resolve(NrisaTheme.textSecondary, context);
+    final accent = CupertinoDynamicColor.resolve(NrisaTheme.accent, context);
+    final danger = CupertinoDynamicColor.resolve(NrisaTheme.danger, context);
+    final separator = CupertinoDynamicColor.resolve(NrisaTheme.separator, context);
+    final priceLabel = formatCatalogPrice(document.priceAmount, document.currency);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: separator.withValues(alpha: 0.28), width: 0.6),
+        ),
+        child: Stack(
+          children: [
+            Semantics(
+              button: true,
+              label:
+                  '${document.title}, ${document.category.name}, ${document.docType.label}, $priceLabel',
+              child: CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(
+                  NrisaTheme.minTouchTarget,
+                  NrisaTheme.minTouchTarget,
+                ),
+                onPressed: onTap,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Zone supérieure : couverture mise en valeur avec ombre portée
+                    Container(
+                      height: 148,
+                      color: coverStage,
+                      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+                      alignment: Alignment.center,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(NrisaTheme.radiusSm),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x2E000000),
+                              blurRadius: 12,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: CatalogCoverBox(
+                          hasCover: document.hasCover,
+                          coverUrl: document.coverUrl,
+                          docType: document.docType,
+                          apiBaseUrl: apiBaseUrl,
+                          width: 82,
+                          height: 112,
+                          deferLoad: deferCoverImages,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      height: 0.5,
+                      color: separator.withValues(alpha: 0.25),
+                    ),
+                    // Zone inférieure : titre, auteur, prix & note
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              document.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                height: 1.2,
+                                fontWeight: FontWeight.w600,
+                                color: primaryText,
+                              ),
+                            ),
+                            if (showAuthor && document.sellerName.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                document.sellerName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: secondaryText,
+                                ),
+                              ),
+                            ],
+                            const Spacer(),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    priceLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                                if (showRating && document.ratingCount > 0) ...[
+                                  const SizedBox(width: 4),
+                                  ExcludeSemantics(
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          CupertinoIcons.star_fill,
+                                          size: 11.5,
+                                          color: CupertinoDynamicColor.resolve(
+                                            CupertinoColors.systemOrange,
+                                            context,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          document.ratingAverage.toStringAsFixed(1),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: secondaryText,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          '(${document.ratingCount})',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: secondaryText,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (showDocType)
+              Positioned(
+                top: 8,
+                left: 8,
+                child: IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: surface.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      document.docType.label,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: primaryText,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (onToggleFavorite != null)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(NrisaTheme.minTouchTarget, NrisaTheme.minTouchTarget),
+                  onPressed: onToggleFavorite,
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: surface.withValues(alpha: 0.88),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      document.isFavorite ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                      size: 16,
+                      color: document.isFavorite ? danger : secondaryText,
+                      semanticLabel: document.isFavorite
+                          ? 'Retirer ${document.title} des favoris'
+                          : 'Ajouter ${document.title} aux favoris',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

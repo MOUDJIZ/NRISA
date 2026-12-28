@@ -5,6 +5,269 @@ import 'package:flutter/cupertino.dart';
 import '../core/config/app_config.dart';
 import '../core/network/nrisa_http.dart';
 
+class HomeHeroFeaturedDoc {
+  const HomeHeroFeaturedDoc({
+    required this.id,
+    required this.title,
+    required this.hasCover,
+    this.coverUrl,
+    this.docType = 'digital',
+  });
+
+  factory HomeHeroFeaturedDoc.fromJson(Map<String, dynamic> json) {
+    return HomeHeroFeaturedDoc(
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      hasCover: json['hasCover'] == true,
+      coverUrl: json['coverUrl'] as String?,
+      docType: (json['docType'] as String?) == 'physical' ? 'physical' : 'digital',
+    );
+  }
+
+  final String id;
+  final String title;
+  final bool hasCover;
+  final String? coverUrl;
+  final String docType;
+}
+
+class HomeHeroSlide {
+  const HomeHeroSlide({
+    required this.id,
+    this.enabled = true,
+    this.badgeLeft,
+    this.badgeRight,
+    this.title,
+    this.subtitle,
+    this.visualMode = 'documents',
+    this.hasImage = false,
+    this.imageUrl,
+    this.imageVersion = 0,
+    this.featuredDocumentIds = const <String>[],
+    this.featuredDocuments = const <HomeHeroFeaturedDoc>[],
+    this.actionType = 'none',
+    this.actionValue,
+  });
+
+  factory HomeHeroSlide.fromJson(Map<String, dynamic> json) {
+    final rawDocIds = json['featuredDocumentIds'];
+    final docIds = rawDocIds is List
+        ? rawDocIds.whereType<String>().where((s) => s.trim().isNotEmpty).toList()
+        : const <String>[];
+
+    final rawDocs = json['featuredDocuments'];
+    final docs = rawDocs is List
+        ? rawDocs
+            .whereType<Map<String, dynamic>>()
+            .map(HomeHeroFeaturedDoc.fromJson)
+            .where((d) => d.id.isNotEmpty)
+            .toList()
+        : const <HomeHeroFeaturedDoc>[];
+
+    return HomeHeroSlide(
+      id: (json['id'] as String?) ?? 'slide',
+      enabled: json['enabled'] != false,
+      badgeLeft: (json['badgeLeft'] as String?)?.trim().isNotEmpty == true
+          ? (json['badgeLeft'] as String).trim()
+          : null,
+      badgeRight: (json['badgeRight'] as String?)?.trim().isNotEmpty == true
+          ? (json['badgeRight'] as String).trim()
+          : null,
+      title: (json['title'] as String?)?.trim().isNotEmpty == true
+          ? (json['title'] as String).trim()
+          : null,
+      subtitle: (json['subtitle'] as String?)?.trim().isNotEmpty == true
+          ? (json['subtitle'] as String).trim()
+          : null,
+      visualMode: (json['visualMode'] as String?) == 'image' ? 'image' : 'documents',
+      hasImage: json['hasImage'] == true,
+      imageUrl: json['imageUrl'] as String?,
+      imageVersion: (json['imageVersion'] as num?)?.toInt() ?? 0,
+      featuredDocumentIds: docIds,
+      featuredDocuments: docs,
+      actionType: (json['actionType'] as String?) ?? 'none',
+      actionValue: (json['actionValue'] as String?)?.trim().isNotEmpty == true
+          ? (json['actionValue'] as String).trim()
+          : null,
+    );
+  }
+
+  final String id;
+  final bool enabled;
+  final String? badgeLeft;
+  final String? badgeRight;
+  final String? title;
+  final String? subtitle;
+  final String visualMode;
+  final bool hasImage;
+  final String? imageUrl;
+  final int imageVersion;
+  final List<String> featuredDocumentIds;
+  final List<HomeHeroFeaturedDoc> featuredDocuments;
+  final String actionType;
+  final String? actionValue;
+
+  String? resolveFullImageUrl({String? apiBaseUrl}) {
+    if (!hasImage || imageUrl == null || imageUrl!.trim().isEmpty) return null;
+    final clean = imageUrl!.trim();
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return clean;
+    }
+    final base = (apiBaseUrl ?? AppConfig.apiBaseUrl).replaceAll(RegExp(r'/+$'), '');
+    final path = clean.startsWith('/') ? clean : '/$clean';
+    return '$base$path';
+  }
+}
+
+class HomeQuickPill {
+  const HomeQuickPill({
+    required this.id,
+    required this.label,
+    required this.filterType,
+    this.filterValue,
+  });
+
+  factory HomeQuickPill.fromJson(Map<String, dynamic> json, int index) {
+    return HomeQuickPill(
+      id: (json['id'] as String?)?.trim().isNotEmpty == true
+          ? (json['id'] as String).trim()
+          : 'pill_${index + 1}',
+      label: (json['label'] as String?)?.trim().isNotEmpty == true
+          ? (json['label'] as String).trim()
+          : 'Filtre ${index + 1}',
+      filterType: (json['filterType'] as String?) ?? 'all',
+      filterValue: (json['filterValue'] as String?)?.trim().isNotEmpty == true
+          ? (json['filterValue'] as String).trim()
+          : null,
+    );
+  }
+
+  final String id;
+  final String label;
+  final String filterType; // 'all' | 'category' | 'doc_type' | 'sort' | 'favorites'
+  final String? filterValue;
+}
+
+class HomeLayoutConfig {
+  const HomeLayoutConfig({
+    this.showGreeting = true,
+    this.greetingTemplate = 'Bienvenue {nom}.',
+    this.guestGreetingText = '',
+    this.showHero = true,
+    this.heroAutoPlay = true,
+    this.heroSlides = defaultHeroSlides,
+    this.showQuickPills = true,
+    this.quickPills = defaultQuickPills,
+    this.showCategoryBar = true,
+    this.catalogLayout = 'grid',
+    this.showCardAuthor = true,
+    this.showCardRating = true,
+    this.showCardDocType = true,
+  });
+
+  static const List<HomeHeroSlide> defaultHeroSlides = [
+    HomeHeroSlide(
+      id: 'slide_nouveautes',
+      enabled: true,
+      badgeLeft: 'Nouveaux',
+      badgeRight: 'SÉLECTION',
+      title: 'Découvrez le catalogue NRISA',
+      subtitle: 'Documents physiques et numériques vérifiés',
+      visualMode: 'documents',
+      actionType: 'none',
+    ),
+    HomeHeroSlide(
+      id: 'slide_abonnements',
+      enabled: true,
+      badgeLeft: 'Abonnement',
+      badgeRight: 'LECTURE',
+      title: 'Accédez aux ouvrages numériques',
+      subtitle: 'Lisez en illimité depuis votre mobile',
+      visualMode: 'documents',
+      actionType: 'subscriptions',
+    ),
+  ];
+
+  static const List<HomeQuickPill> defaultQuickPills = [
+    HomeQuickPill(id: 'pill_1', label: 'Tous', filterType: 'all'),
+    HomeQuickPill(
+      id: 'pill_2',
+      label: 'Physique',
+      filterType: 'doc_type',
+      filterValue: 'physical',
+    ),
+    HomeQuickPill(
+      id: 'pill_3',
+      label: 'Numérique',
+      filterType: 'doc_type',
+      filterValue: 'digital',
+    ),
+  ];
+
+  static const HomeLayoutConfig defaults = HomeLayoutConfig();
+
+  factory HomeLayoutConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return HomeLayoutConfig.defaults;
+
+    final rawSlides = json['heroSlides'];
+    final slides = rawSlides is List
+        ? rawSlides
+            .whereType<Map<String, dynamic>>()
+            .map(HomeHeroSlide.fromJson)
+            .toList()
+        : defaultHeroSlides;
+
+    final rawPills = json['quickPills'];
+    final pills = rawPills is List && rawPills.isNotEmpty
+        ? [
+            for (var i = 0; i < rawPills.length; i++)
+              if (rawPills[i] is Map<String, dynamic>)
+                HomeQuickPill.fromJson(rawPills[i] as Map<String, dynamic>, i),
+          ]
+        : defaultQuickPills;
+
+    final rawLayout = (json['catalogLayout'] as String?)?.trim();
+    final layout = rawLayout == 'list' ? 'list' : 'grid';
+
+    final rawGreeting = (json['greetingTemplate'] as String?)?.trim();
+    final rawGuestGreeting = (json['guestGreetingText'] as String?)?.trim();
+
+    return HomeLayoutConfig(
+      showGreeting: json['showGreeting'] != false,
+      greetingTemplate:
+          rawGreeting != null && rawGreeting.isNotEmpty ? rawGreeting : 'Bienvenue {nom}.',
+      guestGreetingText: rawGuestGreeting ?? '',
+      showHero: json['showHero'] != false,
+      heroAutoPlay: json['heroAutoPlay'] != false,
+      heroSlides: slides,
+      showQuickPills: json['showQuickPills'] != false,
+      quickPills: pills.isNotEmpty ? pills : defaultQuickPills,
+      showCategoryBar: json['showCategoryBar'] != false,
+      catalogLayout: layout,
+      showCardAuthor: json['showCardAuthor'] != false,
+      showCardRating: json['showCardRating'] != false,
+      showCardDocType: json['showCardDocType'] != false,
+    );
+  }
+
+  final bool showGreeting;
+  final String greetingTemplate;
+  final String guestGreetingText;
+  final bool showHero;
+  final bool heroAutoPlay;
+  final List<HomeHeroSlide> heroSlides;
+  final bool showQuickPills;
+  final List<HomeQuickPill> quickPills;
+  final bool showCategoryBar;
+  final String catalogLayout; // 'grid' | 'list'
+  final bool showCardAuthor;
+  final bool showCardRating;
+  final bool showCardDocType;
+
+  List<HomeHeroSlide> get enabledSlides =>
+      heroSlides.where((slide) => slide.enabled).toList(growable: false);
+}
+
 class BrandingConfig {
   const BrandingConfig({
     this.appTitle = 'NRISA',
@@ -18,6 +281,7 @@ class BrandingConfig {
     this.footerBgColor,
     this.footerActiveIconColor,
     this.footerInactiveIconColor,
+    this.homeLayout = HomeLayoutConfig.defaults,
   });
 
   static const BrandingConfig defaults = BrandingConfig();
@@ -31,6 +295,7 @@ class BrandingConfig {
   }
 
   factory BrandingConfig.fromJson(Map<String, dynamic> json) {
+    final rawHome = json['homeLayout'];
     return BrandingConfig(
       appTitle: (json['appTitle'] as String?)?.trim().isNotEmpty == true
           ? (json['appTitle'] as String).trim()
@@ -45,6 +310,9 @@ class BrandingConfig {
       footerBgColor: json['footerBgColor'] as String?,
       footerActiveIconColor: json['footerActiveIconColor'] as String?,
       footerInactiveIconColor: json['footerInactiveIconColor'] as String?,
+      homeLayout: HomeLayoutConfig.fromJson(
+        rawHome is Map<String, dynamic> ? rawHome : null,
+      ),
     );
   }
 
@@ -59,6 +327,7 @@ class BrandingConfig {
   final String? footerBgColor;
   final String? footerActiveIconColor;
   final String? footerInactiveIconColor;
+  final HomeLayoutConfig homeLayout;
 
   Color? get headerBgColorValue => parseHexColor(headerBgColor);
   Color? get headerTextColorValue => parseHexColor(headerTextColor);

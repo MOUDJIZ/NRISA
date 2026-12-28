@@ -100,4 +100,86 @@ void main() {
       expect(find.byType(CupertinoSliverNavigationBar), findsNothing);
     },
   );
+
+  test('BrandingConfig.fromMetaJson parse homeLayout (multi-slides, 3 pilules, grille 2 colonnes)', () {
+    final config = BrandingConfig.fromMetaJson({
+      'branding': {
+        'appTitle': 'NRISA',
+        'homeLayout': {
+          'showGreeting': true,
+          'greetingTemplate': 'Bonjour {nom}',
+          'guestGreetingText': 'Bienvenue visiteur',
+          'showHero': true,
+          'heroAutoPlay': false,
+          'heroSlides': [
+            {
+              'id': 'slide_1',
+              'enabled': true,
+              'badgeLeft': 'Nouveaux',
+              'badgeRight': 'RÉDUCTION 30%',
+              'title': 'Sélection du mois',
+              'subtitle': 'Offre limitée',
+              'visualMode': 'image',
+              'hasImage': true,
+              'imageUrl': '/v1/branding/hero-image/slide_1?v=2',
+              'imageVersion': 2,
+              'featuredDocumentIds': [],
+              'featuredDocuments': [],
+              'actionType': 'subscriptions',
+              'actionValue': null,
+            },
+            {
+              'id': 'slide_2',
+              'enabled': true,
+              'badgeLeft': 'Top',
+              'badgeRight': 'OHADA',
+              'visualMode': 'documents',
+              'hasImage': false,
+              'imageUrl': null,
+              'imageVersion': 0,
+              'featuredDocumentIds': ['doc_1'],
+              'featuredDocuments': [
+                {
+                  'id': 'doc_1',
+                  'title': 'Code OHADA',
+                  'hasCover': true,
+                  'coverUrl': '/v1/catalog/documents/doc_1/cover',
+                  'docType': 'physical',
+                },
+              ],
+              'actionType': 'document',
+              'actionValue': 'doc_1',
+            },
+          ],
+          'showQuickPills': true,
+          'quickPills': [
+            {'id': 'p1', 'label': 'Tous', 'filterType': 'all', 'filterValue': null},
+            {'id': 'p2', 'label': 'Droit', 'filterType': 'category', 'filterValue': 'droit'},
+            {'id': 'p3', 'label': 'Numérique', 'filterType': 'doc_type', 'filterValue': 'digital'},
+          ],
+          'showCategoryBar': true,
+          'catalogLayout': 'grid',
+          'showCardAuthor': true,
+          'showCardRating': false,
+          'showCardDocType': true,
+        },
+      },
+    });
+
+    final home = config.homeLayout;
+    expect(home.greetingTemplate, 'Bonjour {nom}');
+    expect(home.guestGreetingText, 'Bienvenue visiteur');
+    expect(home.heroAutoPlay, isFalse);
+    expect(home.enabledSlides, hasLength(2));
+    expect(home.enabledSlides[0].badgeRight, 'RÉDUCTION 30%');
+    expect(
+      home.enabledSlides[0].resolveFullImageUrl(apiBaseUrl: 'http://127.0.0.1:8787'),
+      'http://127.0.0.1:8787/v1/branding/hero-image/slide_1?v=2',
+    );
+    expect(home.enabledSlides[1].featuredDocuments, hasLength(1));
+    expect(home.enabledSlides[1].featuredDocuments.first.id, 'doc_1');
+    expect(home.quickPills.map((p) => p.label).toList(), ['Tous', 'Droit', 'Numérique']);
+    expect(home.catalogLayout, 'grid');
+    expect(home.showCardRating, isFalse);
+  });
 }

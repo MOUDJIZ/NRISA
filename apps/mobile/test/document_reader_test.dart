@@ -515,6 +515,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ouvrir la fiche du document numérique
+      await tester.scrollUntilVisible(
+        find.text('Guide OHADA Numérique'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Guide OHADA Numérique'));
       await tester.pumpAndSettle();
 
