@@ -1,7 +1,10 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:nrisa_mobile/features/catalog/catalog_models.dart';
+import 'package:nrisa_mobile/features/catalog/catalog_widgets.dart';
 import 'package:nrisa_mobile/theme/branding_controller.dart';
+import 'package:nrisa_mobile/theme/nrisa_theme.dart';
 
 void main() {
   test('BrandingConfig.fromMetaJson parse logo, entête et couleurs pied de page', () {
@@ -181,5 +184,97 @@ void main() {
     expect(home.quickPills.map((p) => p.label).toList(), ['Tous', 'Droit', 'Numérique']);
     expect(home.catalogLayout, 'grid');
     expect(home.showCardRating, isFalse);
+  });
+
+  testWidgets(
+    'showAppTitle = false masque le nom en haut à gauche et les tailles logo/icônes sont appliquées',
+    (tester) async {
+      final config = BrandingConfig.fromMetaJson({
+        'branding': {
+          'appTitle': 'NRISA BF',
+          'showAppTitle': false,
+          'showLogo': true,
+          'logoSize': 44,
+          'headerIconSize': 28,
+          'footerIconSize': 34,
+          'showHeader': true,
+        },
+      });
+      expect(config.showAppTitle, isFalse);
+      expect(config.logoSize, 44.0);
+      expect(config.headerIconSize, 28.0);
+      expect(config.footerIconSize, 34.0);
+
+      final controller = BrandingController(initialConfig: config);
+
+      await tester.pumpWidget(
+        NrisaBrandingScope(
+          controller: controller,
+          child: CupertinoApp(
+            theme: NrisaTheme.build(brightness: Brightness.light),
+            home: CupertinoPageScaffold(
+              child: Builder(
+                builder: (context) => CustomScrollView(
+                  slivers: [
+                    buildBrandedSliverHeader(
+                      context: context,
+                      title: 'Catalogue',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('NRISA BF'), findsNothing);
+      expect(find.text('Catalogue'), findsWidgets);
+    },
+  );
+
+  testWidgets('CatalogDocumentGridCard applique le fond bleu canard / sarcelle foncé sur la zone infos',
+      (tester) async {
+    const doc = CatalogDocumentSummary(
+      id: 'doc_teal_1',
+      title: 'Droit OHADA',
+      shortSummary: 'Résumé',
+      summaryTruncated: false,
+      category: CatalogDocumentCategoryRef(id: 'c1', slug: 'droit', name: 'Droit'),
+      docType: CatalogDocumentType.physical,
+      priceAmount: 5000,
+      currency: 'XOF',
+      countryCode: 'BF',
+      hasCover: false,
+      inStock: true,
+      sellerName: 'Éditions Faso',
+      createdAt: '2026-12-29T00:00:00Z',
+    );
+
+    await tester.pumpWidget(
+      CupertinoApp(
+        theme: NrisaTheme.build(brightness: Brightness.light),
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: SizedBox(
+              width: 180,
+              height: 260,
+              child: CatalogDocumentGridCard(
+                document: doc,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final tealContainers = tester.widgetList<Container>(find.byType(Container)).where(
+      (c) => c.color?.toARGB32() == NrisaTheme.brandTeal.toARGB32(),
+    );
+    expect(tealContainers, isNotEmpty);
+    expect(find.text('Droit OHADA'), findsOneWidget);
+    expect(find.text('Éditions Faso'), findsOneWidget);
+    expect(find.text('5 000 XOF'), findsOneWidget);
   });
 }

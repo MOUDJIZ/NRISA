@@ -7,6 +7,15 @@ export const MAX_HERO_IMAGE_BYTES = 2 * 1024 * 1024; // 2 Mo max
 export const MAX_HERO_SLIDES = 6;
 export const MAX_FEATURED_DOCS_PER_SLIDE = 3;
 export const REQUIRED_QUICK_PILLS = 3;
+export const DEFAULT_LOGO_SIZE = 32;
+export const MIN_LOGO_SIZE = 24;
+export const MAX_LOGO_SIZE = 56;
+export const DEFAULT_HEADER_ICON_SIZE = 24;
+export const MIN_HEADER_ICON_SIZE = 20;
+export const MAX_HEADER_ICON_SIZE = 36;
+export const DEFAULT_FOOTER_ICON_SIZE = 30;
+export const MIN_FOOTER_ICON_SIZE = 22;
+export const MAX_FOOTER_ICON_SIZE = 38;
 
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,40}$/;
@@ -65,6 +74,10 @@ export interface HomeQuickPill {
 }
 
 interface StoredHomeLayoutConfig {
+  showAppTitle: boolean;
+  logoSize: number;
+  headerIconSize: number;
+  footerIconSize: number;
   showGreeting: boolean;
   greetingTemplate: string;
   guestGreetingText: string;
@@ -129,16 +142,20 @@ interface BrandingDbRow {
 
 export interface PublicBrandingConfig {
   appTitle: string;
+  showAppTitle: boolean;
   showLogo: boolean;
+  logoSize: number;
   hasLogo: boolean;
   logoUrl: string | null;
   logoVersion: number;
   showHeader: boolean;
+  headerIconSize: number;
   headerBgColor: string | null;
   headerTextColor: string | null;
   footerBgColor: string | null;
   footerActiveIconColor: string | null;
   footerInactiveIconColor: string | null;
+  footerIconSize: number;
   homeLayout: PublicHomeLayoutConfig;
   updatedAt: string | null;
 }
@@ -151,13 +168,17 @@ export interface AdminBrandingConfigView extends PublicBrandingConfig {
 
 export interface UpdateBrandingInput {
   appTitle?: unknown;
+  showAppTitle?: unknown;
   showLogo?: unknown;
+  logoSize?: unknown;
   showHeader?: unknown;
+  headerIconSize?: unknown;
   headerBgColor?: unknown;
   headerTextColor?: unknown;
   footerBgColor?: unknown;
   footerActiveIconColor?: unknown;
   footerInactiveIconColor?: unknown;
+  footerIconSize?: unknown;
   homeLayout?: unknown;
 }
 
@@ -201,6 +222,10 @@ const DEFAULT_QUICK_PILLS: HomeQuickPill[] = [
 ];
 
 const DEFAULT_STORED_HOME_LAYOUT: StoredHomeLayoutConfig = {
+  showAppTitle: true,
+  logoSize: DEFAULT_LOGO_SIZE,
+  headerIconSize: DEFAULT_HEADER_ICON_SIZE,
+  footerIconSize: DEFAULT_FOOTER_ICON_SIZE,
   showGreeting: true,
   greetingTemplate: 'Bienvenue {nom}.',
   guestGreetingText: '',
@@ -249,16 +274,20 @@ export const DEFAULT_PUBLIC_HOME_LAYOUT: PublicHomeLayoutConfig = {
 
 export const DEFAULT_PUBLIC_BRANDING: PublicBrandingConfig = {
   appTitle: 'NRISA',
+  showAppTitle: true,
   showLogo: true,
+  logoSize: DEFAULT_LOGO_SIZE,
   hasLogo: false,
   logoUrl: null,
   logoVersion: 0,
   showHeader: true,
+  headerIconSize: DEFAULT_HEADER_ICON_SIZE,
   headerBgColor: null,
   headerTextColor: null,
   footerBgColor: null,
   footerActiveIconColor: null,
   footerInactiveIconColor: null,
+  footerIconSize: DEFAULT_FOOTER_ICON_SIZE,
   homeLayout: DEFAULT_PUBLIC_HOME_LAYOUT,
   updatedAt: null,
 };
@@ -280,6 +309,28 @@ const VALID_PILL_FILTER_TYPES = new Set<QuickPillFilterType>([
 const VALID_DOC_TYPE_VALUES = new Set(['physical', 'digital']);
 const VALID_SORT_VALUES = new Set(['recent', 'price_asc', 'price_desc', 'rating_desc', 'title_asc']);
 const VALID_CATALOG_LAYOUTS = new Set<CatalogLayoutMode>(['grid', 'list']);
+
+function parseBoundedInt(
+  raw: unknown,
+  min: number,
+  max: number,
+  label: string,
+): number {
+  const num = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+  if (typeof num !== 'number' || !Number.isFinite(num)) {
+    throw new AppError(400, 'VALIDATION_ERROR', `${label} doit être un nombre entre ${min} et ${max}.`);
+  }
+  const rounded = Math.round(num);
+  if (rounded < min || rounded > max) {
+    throw new AppError(400, 'VALIDATION_ERROR', `${label} doit être compris entre ${min} et ${max} px.`);
+  }
+  return rounded;
+}
+
+function clampStoredInt(raw: unknown, min: number, max: number, fallback: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(raw)));
+}
 
 function parseOptionalHexColor(raw: unknown, label: string): string | null {
   if (raw === null || raw === undefined) return null;
@@ -389,6 +440,20 @@ function parseStoredHomeLayout(rawJson: string | null | undefined): StoredHomeLa
         : base.quickPills;
 
     return {
+      showAppTitle: parsed.showAppTitle !== false,
+      logoSize: clampStoredInt(parsed.logoSize, MIN_LOGO_SIZE, MAX_LOGO_SIZE, DEFAULT_LOGO_SIZE),
+      headerIconSize: clampStoredInt(
+        parsed.headerIconSize,
+        MIN_HEADER_ICON_SIZE,
+        MAX_HEADER_ICON_SIZE,
+        DEFAULT_HEADER_ICON_SIZE,
+      ),
+      footerIconSize: clampStoredInt(
+        parsed.footerIconSize,
+        MIN_FOOTER_ICON_SIZE,
+        MAX_FOOTER_ICON_SIZE,
+        DEFAULT_FOOTER_ICON_SIZE,
+      ),
       showGreeting: parsed.showGreeting !== false,
       greetingTemplate:
         typeof parsed.greetingTemplate === 'string' && parsed.greetingTemplate.trim()
@@ -650,6 +715,10 @@ function validateAndMergeHomeLayoutInput(
 
   return {
     next: {
+      showAppTitle: existing.showAppTitle,
+      logoSize: existing.logoSize,
+      headerIconSize: existing.headerIconSize,
+      footerIconSize: existing.footerIconSize,
       showGreeting,
       greetingTemplate,
       guestGreetingText,
@@ -820,16 +889,20 @@ async function formatPublicBranding(
 
   return {
     appTitle: row.app_title,
+    showAppTitle: storedHome.showAppTitle,
     showLogo: row.show_logo === 1,
+    logoSize: storedHome.logoSize,
     hasLogo,
     logoUrl: hasLogo ? `/v1/branding/logo?v=${row.logo_version}` : null,
     logoVersion: row.logo_version,
     showHeader: row.show_header === 1,
+    headerIconSize: storedHome.headerIconSize,
     headerBgColor: row.header_bg_color,
     headerTextColor: row.header_text_color,
     footerBgColor: row.footer_bg_color,
     footerActiveIconColor: row.footer_active_icon_color,
     footerInactiveIconColor: row.footer_inactive_icon_color,
+    footerIconSize: storedHome.footerIconSize,
     homeLayout,
     updatedAt: row.updated_at,
   };
@@ -956,12 +1029,56 @@ export async function updateAdminBrandingConfig(
           'La couleur des icônes inactives du pied de page',
         );
 
+  const showAppTitle =
+    input.showAppTitle === undefined ? existingHome.showAppTitle : Boolean(input.showAppTitle);
+  const logoSize =
+    input.logoSize === undefined
+      ? existingHome.logoSize
+      : parseBoundedInt(input.logoSize, MIN_LOGO_SIZE, MAX_LOGO_SIZE, 'La taille du logo');
+  const headerIconSize =
+    input.headerIconSize === undefined
+      ? existingHome.headerIconSize
+      : parseBoundedInt(
+          input.headerIconSize,
+          MIN_HEADER_ICON_SIZE,
+          MAX_HEADER_ICON_SIZE,
+          "La taille des icônes de l'entête",
+        );
+  const footerIconSize =
+    input.footerIconSize === undefined
+      ? existingHome.footerIconSize
+      : parseBoundedInt(
+          input.footerIconSize,
+          MIN_FOOTER_ICON_SIZE,
+          MAX_FOOTER_ICON_SIZE,
+          'La taille des icônes du pied de page',
+        );
+
   let nextHomeLayoutJson = existing?.home_layout_json ?? null;
   let removedR2Keys: string[] = [];
+  const hasHeaderSizeOverrides =
+    input.showAppTitle !== undefined ||
+    input.logoSize !== undefined ||
+    input.headerIconSize !== undefined ||
+    input.footerIconSize !== undefined;
   if (input.homeLayout !== undefined) {
     const merged = validateAndMergeHomeLayoutInput(input.homeLayout, existingHome);
-    nextHomeLayoutJson = JSON.stringify(merged.next);
+    nextHomeLayoutJson = JSON.stringify({
+      ...merged.next,
+      showAppTitle,
+      logoSize,
+      headerIconSize,
+      footerIconSize,
+    });
     removedR2Keys = merged.removedR2Keys;
+  } else if (hasHeaderSizeOverrides) {
+    nextHomeLayoutJson = JSON.stringify({
+      ...existingHome,
+      showAppTitle,
+      logoSize,
+      headerIconSize,
+      footerIconSize,
+    });
   }
 
   await env.DB.prepare(
@@ -1023,13 +1140,17 @@ export async function updateAdminBrandingConfig(
     targetId: 'default',
     details: {
       appTitle,
+      showAppTitle,
       showLogo,
+      logoSize,
       showHeader,
+      headerIconSize,
       headerBgColor,
       headerTextColor,
       footerBgColor,
       footerActiveIconColor,
       footerInactiveIconColor,
+      footerIconSize,
       homeLayoutUpdated: input.homeLayout !== undefined,
     },
   });

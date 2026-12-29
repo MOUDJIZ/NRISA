@@ -4,6 +4,7 @@ import '../../components/nrisa_button.dart';
 import '../../components/nrisa_state_view.dart';
 import '../../components/nrisa_text_field.dart';
 import '../../core/payment_checkout_launcher.dart';
+import '../../theme/branding_controller.dart';
 import '../../theme/nrisa_theme.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_models.dart';
@@ -26,15 +27,18 @@ class CartHeaderButton extends StatelessWidget {
     required this.onPressed,
     this.itemCount = 0,
     this.iconColor,
+    this.iconSize,
   });
 
   final VoidCallback onPressed;
   final int itemCount;
   final Color? iconColor;
+  final double? iconSize;
 
   @override
   Widget build(BuildContext context) {
     final badgeBg = CupertinoDynamicColor.resolve(NrisaTheme.danger, context);
+    final resolvedIconSize = iconSize ?? NrisaBrandingScope.of(context).headerIconSize;
     final label = itemCount > 0 ? 'Panier ($itemCount articles)' : 'Panier';
 
     return CupertinoButton(
@@ -47,7 +51,7 @@ class CartHeaderButton extends StatelessWidget {
         children: [
           Icon(
             CupertinoIcons.cart,
-            size: 22,
+            size: resolvedIconSize,
             color: iconColor,
             semanticLabel: label,
           ),

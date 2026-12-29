@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../core/config/app_config.dart';
 import '../core/network/nrisa_http.dart';
+import 'nrisa_theme.dart';
 
 class HomeHeroFeaturedDoc {
   const HomeHeroFeaturedDoc({
@@ -271,20 +272,36 @@ class HomeLayoutConfig {
 class BrandingConfig {
   const BrandingConfig({
     this.appTitle = 'NRISA',
+    this.showAppTitle = true,
     this.showLogo = true,
+    this.logoSize = 32.0,
     this.hasLogo = false,
     this.logoUrl,
     this.logoVersion = 0,
     this.showHeader = true,
+    this.headerIconSize = 24.0,
     this.headerBgColor,
     this.headerTextColor,
     this.footerBgColor,
     this.footerActiveIconColor,
     this.footerInactiveIconColor,
+    this.footerIconSize = 30.0,
     this.homeLayout = HomeLayoutConfig.defaults,
   });
 
   static const BrandingConfig defaults = BrandingConfig();
+
+  static double _parseBoundedSize(
+    Object? raw, {
+    required double min,
+    required double max,
+    required double fallback,
+  }) {
+    if (raw is num && raw.isFinite) {
+      return raw.toDouble().clamp(min, max);
+    }
+    return fallback;
+  }
 
   factory BrandingConfig.fromMetaJson(Map<String, dynamic> metaJson) {
     final raw = metaJson['branding'];
@@ -300,16 +317,30 @@ class BrandingConfig {
       appTitle: (json['appTitle'] as String?)?.trim().isNotEmpty == true
           ? (json['appTitle'] as String).trim()
           : 'NRISA',
+      showAppTitle: json['showAppTitle'] != false,
       showLogo: json['showLogo'] != false,
+      logoSize: _parseBoundedSize(json['logoSize'], min: 24.0, max: 56.0, fallback: 32.0),
       hasLogo: json['hasLogo'] == true,
       logoUrl: json['logoUrl'] as String?,
       logoVersion: (json['logoVersion'] as num?)?.toInt() ?? 0,
       showHeader: json['showHeader'] != false,
+      headerIconSize: _parseBoundedSize(
+        json['headerIconSize'],
+        min: 20.0,
+        max: 36.0,
+        fallback: 24.0,
+      ),
       headerBgColor: json['headerBgColor'] as String?,
       headerTextColor: json['headerTextColor'] as String?,
       footerBgColor: json['footerBgColor'] as String?,
       footerActiveIconColor: json['footerActiveIconColor'] as String?,
       footerInactiveIconColor: json['footerInactiveIconColor'] as String?,
+      footerIconSize: _parseBoundedSize(
+        json['footerIconSize'],
+        min: 22.0,
+        max: 38.0,
+        fallback: 30.0,
+      ),
       homeLayout: HomeLayoutConfig.fromJson(
         rawHome is Map<String, dynamic> ? rawHome : null,
       ),
@@ -317,16 +348,20 @@ class BrandingConfig {
   }
 
   final String appTitle;
+  final bool showAppTitle;
   final bool showLogo;
+  final double logoSize;
   final bool hasLogo;
   final String? logoUrl;
   final int logoVersion;
   final bool showHeader;
+  final double headerIconSize;
   final String? headerBgColor;
   final String? headerTextColor;
   final String? footerBgColor;
   final String? footerActiveIconColor;
   final String? footerInactiveIconColor;
+  final double footerIconSize;
   final HomeLayoutConfig homeLayout;
 
   Color? get headerBgColorValue => parseHexColor(headerBgColor);
@@ -422,7 +457,7 @@ class NrisaBrandLogo extends StatelessWidget {
     super.key,
     required this.branding,
     this.apiBaseUrl,
-    this.size = 28,
+    this.size = 32,
   });
 
   final BrandingConfig branding;
@@ -451,7 +486,7 @@ class NrisaBrandLogo extends StatelessWidget {
             height: size,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: branding.footerActiveIconColorValue ?? CupertinoColors.activeBlue,
+              color: branding.footerActiveIconColorValue ?? NrisaTheme.brandTeal,
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -486,7 +521,8 @@ Widget buildBrandedSliverHeader({
   final headerTextColor = branding.headerTextColorValue;
   final hasCustomHeaderBg = headerBgColor != null;
   final brandTitle = branding.appTitle.trim();
-  final showBrandTitle = brandTitle.isNotEmpty;
+  final showBrandTitle = branding.showAppTitle && brandTitle.isNotEmpty;
+  final navBarLogoSize = branding.logoSize.clamp(24.0, 42.0);
   final resolvedBrandTitleColor =
       headerTextColor ?? CupertinoDynamicColor.resolve(CupertinoColors.label, context);
 
@@ -521,7 +557,7 @@ Widget buildBrandedSliverHeader({
                 NrisaBrandLogo(
                   branding: branding,
                   apiBaseUrl: controller?.apiBaseUrl,
-                  size: 30,
+                  size: branding.logoSize,
                 ),
               const Spacer(),
               ?trailing,
@@ -540,6 +576,7 @@ Widget buildBrandedSliverHeader({
               NrisaBrandLogo(
                 branding: branding,
                 apiBaseUrl: controller?.apiBaseUrl,
+                size: navBarLogoSize,
               ),
               if (showBrandTitle) const SizedBox(width: 8),
             ],

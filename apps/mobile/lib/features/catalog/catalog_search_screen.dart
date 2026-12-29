@@ -202,7 +202,7 @@ class _CatalogSearchScreenState extends State<CatalogSearchScreen> {
                           children: [
                             Icon(
                               CupertinoIcons.slider_horizontal_3,
-                              size: 22,
+                              size: NrisaBrandingScope.of(context).headerIconSize,
                               semanticLabel: activeFilters > 0
                                   ? 'Filtres et tri ($activeFilters actifs)'
                                   : 'Filtres et tri',

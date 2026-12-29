@@ -7,16 +7,19 @@ class NrisaTheme {
   static const double radiusSm = 10.0;
   static const double radiusMd = 12.0;
 
-  /// Couleur d'accent unique conforme aux Apple HIG et aux seuils de contraste WCAG 2.1 AA (>= 4.5:1).
+  /// Couleur principale de la marque NRISA (bleu canard / sarcelle foncé).
+  static const Color brandTeal = Color(0xFF006D75);
+
+  /// Couleur d'accent unique (bleu canard / sarcelle foncé) conforme aux seuils WCAG 2.1 AA (>= 4.5:1).
   static const CupertinoDynamicColor accent = CupertinoDynamicColor.withBrightness(
-    color: Color(0xFF0066CC),
-    darkColor: Color(0xFF409CFF),
+    color: Color(0xFF006D75),
+    darkColor: Color(0xFF3CC8D2),
   );
 
-  /// Fond des boutons primaires à texte blanc (contraste 5.57:1 en clair et en sombre).
+  /// Fond des boutons primaires et bandeaux marque à texte blanc (contraste 6.10:1 en clair et en sombre).
   static const CupertinoDynamicColor accentButtonBg = CupertinoDynamicColor.withBrightness(
-    color: Color(0xFF0066CC),
-    darkColor: Color(0xFF0066CC),
+    color: Color(0xFF006D75),
+    darkColor: Color(0xFF006D75),
   );
 
   static const CupertinoDynamicColor backgroundGrouped = CupertinoColors.systemGroupedBackground;

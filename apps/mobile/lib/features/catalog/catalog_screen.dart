@@ -339,7 +339,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           children: [
                             Icon(
                               CupertinoIcons.slider_horizontal_3,
-                              size: 22,
+                              size: branding.headerIconSize,
                               semanticLabel: activeFilters > 0
                                   ? 'Filtres et tri ($activeFilters actifs)'
                                   : 'Filtres et tri',

@@ -234,4 +234,75 @@ describe('Panneau Admin Apparence (Logo, Entête & Pied de page) — Bloc C', ()
       }),
     );
   });
+
+  it('permet de masquer le nom de l’application et d’ajuster la taille du logo et des icônes', async () => {
+    const client: AdminBrandingClient = {
+      getBranding: vi.fn().mockResolvedValue(DEFAULT_VIEW),
+      updateBranding: vi.fn().mockResolvedValue({
+        ...DEFAULT_VIEW,
+        configured: true,
+        showAppTitle: false,
+        logoSize: 42,
+        headerIconSize: 28,
+        footerIconSize: 34,
+      }),
+      uploadLogo: vi.fn(),
+      deleteLogo: vi.fn(),
+      resetBranding: vi.fn().mockResolvedValue(DEFAULT_VIEW),
+      resolveLogoUrl: (u) => u,
+    };
+
+    await act(async () => {
+      root.render(
+        <BrandingPanel
+          brandingClient={client}
+          accessToken="admin-token"
+          internalRole="super_admin"
+          onSessionExpired={vi.fn()}
+          onRequireReauth={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.querySelector('[data-testid="preview-app-title"]')).not.toBeNull();
+
+    const showAppTitleCheckbox = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Afficher le nom de l’application dans l’entête"]',
+    )!;
+    const logoSizeInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Taille du logo"]',
+    )!;
+    const headerIconInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Taille des icônes d\'entête"]',
+    )!;
+    const footerIconInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Taille des icônes du pied de page"]',
+    )!;
+
+    await act(async () => {
+      showAppTitleCheckbox.click();
+      setInputValue(logoSizeInput, '42');
+      setInputValue(headerIconInput, '28');
+      setInputValue(footerIconInput, '34');
+    });
+
+    expect(container.querySelector('[data-testid="preview-app-title"]')).toBeNull();
+
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Enregistrer l’apparence'),
+    )!;
+    await act(async () => {
+      saveBtn.click();
+    });
+
+    expect(client.updateBranding).toHaveBeenCalledWith(
+      'admin-token',
+      expect.objectContaining({
+        showAppTitle: false,
+        logoSize: 42,
+        headerIconSize: 28,
+        footerIconSize: 34,
+      }),
+    );
+  });
 });

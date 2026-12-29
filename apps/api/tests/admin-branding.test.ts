@@ -467,4 +467,48 @@ describe('Bloc C — Apparence de l’application (Logo R2, Entête & Pied de pa
     );
     expect(afterDelImg.status).toBe(404);
   });
+
+  it('4. Masquage du nom app (showAppTitle) et tailles logo / icônes entête & pied de page', async () => {
+    const outOfRange = await app.request(
+      '/v1/admin/branding',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+        body: JSON.stringify({ logoSize: 120 }),
+      },
+      createEnv(),
+    );
+    expect(outOfRange.status).toBe(400);
+
+    const putRes = await app.request(
+      '/v1/admin/branding',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+        body: JSON.stringify({
+          showAppTitle: false,
+          logoSize: 42,
+          headerIconSize: 28,
+          footerIconSize: 34,
+        }),
+      },
+      createEnv(),
+    );
+    expect(putRes.status).toBe(200);
+
+    const metaRes = await app.request('/v1/meta', { method: 'GET' }, createEnv());
+    expect(metaRes.status).toBe(200);
+    const meta = (await metaRes.json()) as {
+      branding: {
+        showAppTitle: boolean;
+        logoSize: number;
+        headerIconSize: number;
+        footerIconSize: number;
+      };
+    };
+    expect(meta.branding.showAppTitle).toBe(false);
+    expect(meta.branding.logoSize).toBe(42);
+    expect(meta.branding.headerIconSize).toBe(28);
+    expect(meta.branding.footerIconSize).toBe(34);
+  });
 });

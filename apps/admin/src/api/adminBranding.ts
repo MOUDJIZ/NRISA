@@ -123,17 +123,21 @@ export const DEFAULT_HOME_LAYOUT_VIEW: HomeLayoutConfigView = {
 export interface AdminBrandingConfigView {
   configured: boolean;
   appTitle: string;
+  showAppTitle?: boolean;
   showLogo: boolean;
+  logoSize?: number;
   hasLogo: boolean;
   logoUrl: string | null;
   logoVersion: number;
   logoMimeType: string | null;
   showHeader: boolean;
+  headerIconSize?: number;
   headerBgColor: string | null;
   headerTextColor: string | null;
   footerBgColor: string | null;
   footerActiveIconColor: string | null;
   footerInactiveIconColor: string | null;
+  footerIconSize?: number;
   homeLayout?: HomeLayoutConfigView;
   updatedBy: string | null;
   updatedAt: string | null;
@@ -141,13 +145,17 @@ export interface AdminBrandingConfigView {
 
 export interface UpdateBrandingPayload {
   appTitle?: string;
+  showAppTitle?: boolean;
   showLogo?: boolean;
+  logoSize?: number;
   showHeader?: boolean;
+  headerIconSize?: number;
   headerBgColor?: string | null;
   headerTextColor?: string | null;
   footerBgColor?: string | null;
   footerActiveIconColor?: string | null;
   footerInactiveIconColor?: string | null;
+  footerIconSize?: number;
   homeLayout?: {
     showGreeting: boolean;
     greetingTemplate: string;

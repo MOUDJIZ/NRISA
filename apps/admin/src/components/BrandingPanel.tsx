@@ -11,6 +11,8 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShoppingCart,
+  SlidersHorizontal,
   Trash2,
   Upload,
   User,
@@ -152,26 +154,34 @@ export function BrandingPanel({
   });
 
   const [appTitle, setAppTitle] = useState('NRISA');
+  const [showAppTitle, setShowAppTitle] = useState(true);
   const [showLogo, setShowLogo] = useState(true);
+  const [logoSize, setLogoSize] = useState(32);
   const [showHeader, setShowHeader] = useState(true);
+  const [headerIconSize, setHeaderIconSize] = useState(24);
   const [headerBgColor, setHeaderBgColor] = useState('');
   const [headerTextColor, setHeaderTextColor] = useState('');
   const [footerBgColor, setFooterBgColor] = useState('');
   const [footerActiveIconColor, setFooterActiveIconColor] = useState('');
   const [footerInactiveIconColor, setFooterInactiveIconColor] = useState('');
+  const [footerIconSize, setFooterIconSize] = useState(30);
   const [homeLayout, setHomeLayout] = useState<HomeLayoutConfigView>(() => cloneHomeLayout());
   const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
 
   const hydrate = useCallback((data: AdminBrandingConfigView) => {
     setBranding(data);
     setAppTitle(data.appTitle);
+    setShowAppTitle(data.showAppTitle !== false);
     setShowLogo(data.showLogo);
+    setLogoSize(typeof data.logoSize === 'number' ? data.logoSize : 32);
     setShowHeader(data.showHeader);
+    setHeaderIconSize(typeof data.headerIconSize === 'number' ? data.headerIconSize : 24);
     setHeaderBgColor(data.headerBgColor ?? '');
     setHeaderTextColor(data.headerTextColor ?? '');
     setFooterBgColor(data.footerBgColor ?? '');
     setFooterActiveIconColor(data.footerActiveIconColor ?? '');
     setFooterInactiveIconColor(data.footerInactiveIconColor ?? '');
+    setFooterIconSize(typeof data.footerIconSize === 'number' ? data.footerIconSize : 30);
     setHomeLayout(cloneHomeLayout(data.homeLayout));
   }, []);
 
@@ -213,13 +223,17 @@ export function BrandingPanel({
     try {
       const updated = await brandingClient.updateBranding(accessToken, {
         appTitle: appTitle.trim() || 'NRISA',
+        showAppTitle,
         showLogo,
+        logoSize,
         showHeader,
+        headerIconSize,
         headerBgColor: headerBgColor.trim() || null,
         headerTextColor: headerTextColor.trim() || null,
         footerBgColor: footerBgColor.trim() || null,
         footerActiveIconColor: footerActiveIconColor.trim() || null,
         footerInactiveIconColor: footerInactiveIconColor.trim() || null,
+        footerIconSize,
         homeLayout: {
           showGreeting: homeLayout.showGreeting,
           greetingTemplate: homeLayout.greetingTemplate.trim() || 'Bienvenue {nom}.',
@@ -522,8 +536,11 @@ export function BrandingPanel({
   const previewHeaderBg = headerBgColor || '#F9F9FB';
   const previewHeaderText = headerTextColor || '#1D1D1F';
   const previewFooterBg = footerBgColor || '#F9F9FB';
-  const previewFooterActive = footerActiveIconColor || '#0066CC';
+  const previewFooterActive = footerActiveIconColor || '#006D75';
   const previewFooterInactive = footerInactiveIconColor || '#59595E';
+  const previewLogoPx = Math.max(20, Math.min(44, Math.round(logoSize * 0.85)));
+  const previewHeaderIconPx = Math.max(14, Math.min(26, Math.round(headerIconSize * 0.72)));
+  const previewFooterIconPx = Math.max(14, Math.min(26, Math.round(footerIconSize * 0.62)));
   const activeSlides = homeLayout.heroSlides.filter((s) => s.enabled);
   const safePreviewSlideIdx =
     activeSlides.length > 0 ? Math.min(previewSlideIdx, activeSlides.length - 1) : 0;
@@ -672,6 +689,22 @@ export function BrandingPanel({
               <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
                 Formats acceptés : PNG, JPEG ou WebP (1 Mo max). Stocké sur Cloudflare R2.
               </span>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
+                <span style={{ fontWeight: 600 }}>Taille du logo ({logoSize} px)</span>
+                <input
+                  type="range"
+                  aria-label="Taille du logo"
+                  min={24}
+                  max={56}
+                  step={2}
+                  value={logoSize}
+                  onChange={(e) => setLogoSize(Number(e.target.value))}
+                />
+                <span style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
+                  Ajustable de 24 px à 56 px (jusqu’à 42 px dans l’entête standard, jusqu’à 56 px si l’entête standard est masqué).
+                </span>
+              </label>
             </div>
           </GroupedList>
 
@@ -684,6 +717,18 @@ export function BrandingPanel({
                   onChange={(e) => setShowHeader(e.target.checked)}
                 />
                 <span style={{ fontWeight: 600 }}>Afficher l’entête dans l’application</span>
+              </label>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}>
+                <input
+                  type="checkbox"
+                  aria-label="Afficher le nom de l’application dans l’entête"
+                  checked={showAppTitle}
+                  onChange={(e) => setShowAppTitle(e.target.checked)}
+                />
+                <span style={{ fontWeight: 600 }}>
+                  Afficher le nom de l’application en haut à gauche
+                </span>
               </label>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
@@ -699,10 +744,25 @@ export function BrandingPanel({
                 />
               </label>
 
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
+                <span style={{ fontWeight: 600 }}>
+                  Taille des icônes d’entête — Panier & Filtre ({headerIconSize} px)
+                </span>
+                <input
+                  type="range"
+                  aria-label="Taille des icônes d'entête"
+                  min={20}
+                  max={36}
+                  step={1}
+                  value={headerIconSize}
+                  onChange={(e) => setHeaderIconSize(Number(e.target.value))}
+                />
+              </label>
+
               <ColorControl
                 label="Couleur de fond de l’entête"
                 value={headerBgColor}
-                fallbackPreview="#0066CC"
+                fallbackPreview="#006D75"
                 onChange={setHeaderBgColor}
               />
 
@@ -717,6 +777,21 @@ export function BrandingPanel({
 
           <GroupedList title="3. Barre de pied de page et ses icônes">
             <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
+                <span style={{ fontWeight: 600 }}>
+                  Taille des icônes de navigation — Catalogue, Recherche… ({footerIconSize} px)
+                </span>
+                <input
+                  type="range"
+                  aria-label="Taille des icônes du pied de page"
+                  min={22}
+                  max={38}
+                  step={1}
+                  value={footerIconSize}
+                  onChange={(e) => setFooterIconSize(Number(e.target.value))}
+                />
+              </label>
+
               <ColorControl
                 label="Couleur de fond du pied de page"
                 value={footerBgColor}
@@ -727,7 +802,7 @@ export function BrandingPanel({
               <ColorControl
                 label="Couleur de l’icône active"
                 value={footerActiveIconColor}
-                fallbackPreview="#0066CC"
+                fallbackPreview="#006D75"
                 onChange={setFooterActiveIconColor}
               />
 
@@ -1393,8 +1468,8 @@ export function BrandingPanel({
                       <div
                         data-testid="preview-logo"
                         style={{
-                          width: 26,
-                          height: 26,
+                          width: previewLogoPx,
+                          height: previewLogoPx,
                           borderRadius: 7,
                           background: resolvedLogoSrc ? 'transparent' : previewFooterActive,
                           color: '#ffffff',
@@ -1418,9 +1493,23 @@ export function BrandingPanel({
                         )}
                       </div>
                     )}
-                    <span style={{ fontWeight: 700, fontSize: 15 }}>
-                      {appTitle.trim() || 'NRISA'}
-                    </span>
+                    {showAppTitle && (
+                      <span data-testid="preview-app-title" style={{ fontWeight: 700, fontSize: 15 }}>
+                        {appTitle.trim() || 'NRISA'}
+                      </span>
+                    )}
+                    <div
+                      style={{
+                        marginLeft: 'auto',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        color: headerTextColor || previewFooterActive,
+                      }}
+                    >
+                      <ShoppingCart size={previewHeaderIconPx} />
+                      <SlidersHorizontal size={previewHeaderIconPx} />
+                    </div>
                   </div>
                 ) : (
                   <div
@@ -1438,8 +1527,8 @@ export function BrandingPanel({
                       <div
                         data-testid="preview-logo"
                         style={{
-                          width: 22,
-                          height: 22,
+                          width: previewLogoPx,
+                          height: previewLogoPx,
                           borderRadius: 6,
                           background: resolvedLogoSrc ? 'transparent' : previewFooterActive,
                           color: '#ffffff',
@@ -1463,6 +1552,18 @@ export function BrandingPanel({
                       </div>
                     )}
                     <span>Entête masqué</span>
+                    <div
+                      style={{
+                        marginLeft: 'auto',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        color: previewFooterActive,
+                      }}
+                    >
+                      <ShoppingCart size={previewHeaderIconPx} />
+                      <SlidersHorizontal size={previewHeaderIconPx} />
+                    </div>
                   </div>
                 )}
 
@@ -1786,12 +1887,20 @@ export function BrandingPanel({
                             <BookOpen size={14} />
                           </div>
                         </div>
-                        <div style={{ padding: '7px 8px', flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            padding: '7px 8px',
+                            flex: 1,
+                            minWidth: 0,
+                            background: '#006D75',
+                            color: '#ffffff',
+                          }}
+                        >
                           <div
                             style={{
                               fontSize: 10,
                               fontWeight: 700,
-                              color: '#1d1d1f',
+                              color: '#ffffff',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -1800,7 +1909,7 @@ export function BrandingPanel({
                             {item.title}
                           </div>
                           {homeLayout.showCardAuthor && (
-                            <div style={{ fontSize: 9, color: '#6e6e73', marginTop: 1 }}>
+                            <div style={{ fontSize: 9, color: '#E2F5F7', marginTop: 1 }}>
                               {item.author}
                             </div>
                           )}
@@ -1808,7 +1917,7 @@ export function BrandingPanel({
                             style={{
                               fontSize: 10,
                               fontWeight: 700,
-                              color: previewFooterActive,
+                              color: '#ffffff',
                               marginTop: 3,
                             }}
                           >
@@ -1843,7 +1952,7 @@ export function BrandingPanel({
                       fontWeight: 600,
                     }}
                   >
-                    <BookOpen size={16} />
+                    <BookOpen size={previewFooterIconPx} />
                     <span>Catalogue</span>
                   </div>
                   <div
@@ -1855,7 +1964,7 @@ export function BrandingPanel({
                       gap: 3,
                     }}
                   >
-                    <Search size={16} />
+                    <Search size={previewFooterIconPx} />
                     <span>Recherche</span>
                   </div>
                   <div
@@ -1867,7 +1976,7 @@ export function BrandingPanel({
                       gap: 3,
                     }}
                   >
-                    <CreditCard size={16} />
+                    <CreditCard size={previewFooterIconPx} />
                     <span>Portefeuille</span>
                   </div>
                   <div
@@ -1879,7 +1988,7 @@ export function BrandingPanel({
                       gap: 3,
                     }}
                   >
-                    <User size={16} />
+                    <User size={previewFooterIconPx} />
                     <span>Profil</span>
                   </div>
                 </div>

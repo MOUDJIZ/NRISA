@@ -1082,12 +1082,12 @@ class _HeroSlideCard extends StatelessWidget {
     final baseColor = branding.headerBgColorValue ?? themeAccent;
     final startColor = Color.lerp(
       baseColor,
-      isDark ? const Color(0xFF1C1C1E) : const Color(0xFF0A2540),
+      isDark ? const Color(0xFF1C1C1E) : const Color(0xFF00484F),
       0.22,
     )!;
     final endColor = Color.lerp(
       baseColor,
-      isDark ? const Color(0xFF000000) : const Color(0xFF003A75),
+      isDark ? const Color(0xFF000000) : const Color(0xFF003238),
       0.08,
     )!;
 
@@ -1354,7 +1354,7 @@ class _HeroBookFanVisual extends StatelessWidget {
                     ? CupertinoIcons.book_fill
                     : CupertinoIcons.doc_text_fill,
                 size: width * 0.42,
-                color: const Color(0xFF0066CC),
+                color: NrisaTheme.brandTeal,
               ),
             ),
           );
@@ -1516,7 +1516,7 @@ class CatalogDocumentGridCard extends StatelessWidget {
     final coverStage = CupertinoDynamicColor.resolve(CupertinoColors.tertiarySystemFill, context);
     final primaryText = CupertinoDynamicColor.resolve(NrisaTheme.textPrimary, context);
     final secondaryText = CupertinoDynamicColor.resolve(NrisaTheme.textSecondary, context);
-    final accent = CupertinoDynamicColor.resolve(NrisaTheme.accent, context);
+    final cardInfoBg = CupertinoDynamicColor.resolve(NrisaTheme.accentButtonBg, context);
     final danger = CupertinoDynamicColor.resolve(NrisaTheme.danger, context);
     final separator = CupertinoDynamicColor.resolve(NrisaTheme.separator, context);
     final priceLabel = formatCatalogPrice(document.priceAmount, document.currency);
@@ -1577,9 +1577,10 @@ class CatalogDocumentGridCard extends StatelessWidget {
                       height: 0.5,
                       color: separator.withValues(alpha: 0.25),
                     ),
-                    // Zone inférieure : titre, auteur, prix & note
+                    // Zone inférieure : fond bleu canard / sarcelle foncé avec titre, auteur, prix & note en blanc
                     Expanded(
-                      child: Padding(
+                      child: Container(
+                        color: cardInfoBg,
                         padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1588,11 +1589,11 @@ class CatalogDocumentGridCard extends StatelessWidget {
                               document.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 13.5,
                                 height: 1.2,
                                 fontWeight: FontWeight.w600,
-                                color: primaryText,
+                                color: CupertinoColors.white,
                               ),
                             ),
                             if (showAuthor && document.sellerName.isNotEmpty) ...[
@@ -1601,9 +1602,9 @@ class CatalogDocumentGridCard extends StatelessWidget {
                                 document.sellerName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 11.5,
-                                  color: secondaryText,
+                                  color: Color(0xFFE2F5F7),
                                 ),
                               ),
                             ],
@@ -1615,10 +1616,10 @@ class CatalogDocumentGridCard extends StatelessWidget {
                                     priceLabel,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w700,
-                                      color: accent,
+                                      color: CupertinoColors.white,
                                     ),
                                   ),
                                 ),
@@ -1628,29 +1629,26 @@ class CatalogDocumentGridCard extends StatelessWidget {
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(
+                                        const Icon(
                                           CupertinoIcons.star_fill,
                                           size: 11.5,
-                                          color: CupertinoDynamicColor.resolve(
-                                            CupertinoColors.systemOrange,
-                                            context,
-                                          ),
+                                          color: Color(0xFFFFD166),
                                         ),
                                         const SizedBox(width: 2),
                                         Text(
                                           document.ratingAverage.toStringAsFixed(1),
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
-                                            color: secondaryText,
+                                            color: CupertinoColors.white,
                                           ),
                                         ),
                                         const SizedBox(width: 2),
                                         Text(
                                           '(${document.ratingCount})',
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             fontSize: 10.5,
-                                            color: secondaryText,
+                                            color: Color(0xFFE2F5F7),
                                           ),
                                         ),
                                       ],

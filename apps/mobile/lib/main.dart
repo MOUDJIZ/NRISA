@@ -463,11 +463,16 @@ class _NrisaHomeShellState extends State<NrisaHomeShell> {
   @override
   Widget build(BuildContext context) {
     final branding = NrisaBrandingScope.of(context);
+    final tabIconSize = branding.footerIconSize;
+    final tabBarHeight = 50.0 + (tabIconSize > 30.0 ? (tabIconSize - 30.0) : 0.0);
+    final defaultActiveColor = CupertinoDynamicColor.resolve(NrisaTheme.accent, context);
     return CupertinoTabScaffold(
       controller: _tabController,
       tabBar: CupertinoTabBar(
+        height: tabBarHeight,
+        iconSize: tabIconSize,
         backgroundColor: branding.footerBgColorValue,
-        activeColor: branding.footerActiveIconColorValue,
+        activeColor: branding.footerActiveIconColorValue ?? defaultActiveColor,
         inactiveColor: branding.footerInactiveIconColorValue ?? CupertinoColors.inactiveGray,
         items: const [
           BottomNavigationBarItem(
